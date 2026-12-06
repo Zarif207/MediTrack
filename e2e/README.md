@@ -35,7 +35,7 @@ Set `E2E_SHOTS=/some/dir` to save screenshots.
 
 ## What it covers (112 checks with fake Stripe, 103 with Stripe off)
 
-Homepage, signed out and signed in: every link and CTA lands on the right route, all photos load with alt text, one h1, no overflow, mobile header and menu. Sign-up through the UI → *Awaiting access*; admin assigns the patient role; booking is
+Homepage, signed out and signed in: every link and CTA lands on the right route, all photos load with alt text, one h1, no overflow, mobile header and menu. Sign-up through the UI lands straight on the patient dashboard (no admin approval); booking is
 gated until the patient completes its profile (UI prompt and `409` from the API); the patient creates its
 own file (`POST /patients/me`, a second attempt is `409`) and the admin is notified; booking through the
 UI; the booking is listed and survives a reload; it is stored against the account UID and the patient's

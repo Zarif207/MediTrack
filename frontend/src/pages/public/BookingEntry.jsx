@@ -1,7 +1,7 @@
 /**
  * /appointments/book — public entry point for booking.
- * Signed-out visitors are asked to sign in; patients go straight to the
- * booking form; other accounts are told what applies to them.
+ * Signed-out visitors are asked to sign in; patients (every new account) go
+ * straight to the booking form; staff accounts are told what applies to them.
  */
 import { Navigate } from 'react-router'
 import { useAuth } from '../../context/useAuth'
@@ -17,14 +17,7 @@ export default function BookingEntry() {
   if (status === 'ready' && role === 'patient') return <Navigate to={BOOKING} replace />
 
   let body
-  if (status === 'ready' && role === 'user') {
-    body = (
-      <>
-        <p>Your account is waiting for the clinic to give it patient access. Once that is done, you can book here straight away.</p>
-        <div className="mt-6"><Button variant="secondary" to="/dashboard">Go to your account</Button></div>
-      </>
-    )
-  } else if (status === 'ready') {
+  if (status === 'ready') {
     body = (
       <>
         <p>You are signed in with a staff account. Patients book for themselves; staff schedule visits from the appointment schedule.</p>

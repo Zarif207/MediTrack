@@ -84,7 +84,7 @@ def bearer(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_sign_up_then_register_creates_user_role_profile(client, db):
+def test_sign_up_then_register_creates_patient_role_profile(client, db):
     acct = sign_up()
     r = client.post("/auth/register", headers=bearer(acct["idToken"]),
                     json={"display_name": "Emulator Person", "firebase_uid": "SPOOFED", "role": "admin"})
@@ -92,7 +92,7 @@ def test_sign_up_then_register_creates_user_role_profile(client, db):
     body = r.json()
     assert body["firebase_uid"] == acct["localId"]
     assert body["email"] == acct["email"]
-    assert body["role"] == "user" and body["permissions"] == []
+    assert body["role"] == "patient" and body["permissions"] == []
     assert db.get(UserProfile, "SPOOFED") is None
     # Idempotent on the next sign-in.
     again = sign_in(acct["email"], acct["password"])
@@ -156,18 +156,14 @@ def test_role_comes_from_database_and_patient_can_book(client, db, world):
 
     acct = sign_up()
     h = bearer(acct["idToken"])
-    client.post("/auth/register", headers=h)
+    assert client.post("/auth/register", headers=h).json()["role"] == "patient"
     slot = {"doctor_id": world.ids["doctor"], "appointment_date": future_weekday(7).isoformat(),
             "appointment_time": "10:00"}
-    assert client.post("/appointments/book", headers=h, json=slot).status_code == 403
 
-    # The new account cannot promote itself; the admin can.
+    # The new account cannot promote itself.
     assert client.patch(f"/auth/users/{acct['localId']}/role", headers=h, json={"role": "admin"}).status_code == 403
-    r = client.patch(f"/auth/users/{acct['localId']}/role", headers=bearer(admin["idToken"]), json={"role": "patient"})
-    assert r.status_code == 200
 
-    # The same token now carries patient access: roles are read from the database.
-    # The patient completes their own profile, then books.
+    # No admin approval: the new patient completes their own profile, then books.
     assert client.post("/appointments/book", headers=h, json=slot).status_code == 409
     file = client.post("/patients/me", headers=h, json={
         "first_name": "Emu", "last_name": "Lator", "date_of_birth": "1990-01-01", "gender": "Female",
@@ -179,3 +175,10 @@ def test_role_comes_from_database_and_patient_can_book(client, db, world):
     assert booked.json()["patient_id"] == file.json()["patient_id"]
     mine = client.get("/appointments/", headers=h).json()
     assert [a["appointment_id"] for a in mine] == [booked.json()["appointment_id"]]
+
+    # Roles are read from the database: after the admin makes the account a doctor,
+    # the same token no longer carries patient access.
+    r = client.patch(f"/auth/users/{acct['localId']}/role", headers=bearer(admin["idToken"]), json={"role": "doctor"})
+    assert r.status_code == 200
+    slot["appointment_time"] = "11:00"
+    assert client.post("/appointments/book", headers=h, json=slot).status_code == 403

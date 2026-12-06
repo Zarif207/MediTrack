@@ -49,43 +49,7 @@ function Figure({ label, value, to, note }) {
 export default function Dashboard() {
   const { role } = useAuth()
   if (role === 'patient') return <PatientDashboard />
-  if (role === 'user') return <AwaitingAccess />
   return <StaffDashboard />
-}
-
-// ── Awaiting a role ───────────────────────────────────────────────────────────
-
-function AwaitingAccess() {
-  const { profile } = useAuth()
-  return (
-    <div className="max-w-2xl">
-      <p className="eyebrow">Account created</p>
-      <h1 className="mt-1 text-xl font-semibold sm:text-[22px]">Welcome{firstName(profile) ? `, ${firstName(profile)}` : ''}</h1>
-      <p className="mt-2 text-sm leading-relaxed text-ink-600">
-        Your account is ready, but it has not been given access yet. A MediTrack administrator assigns each
-        account a role — patient, or a staff role — before clinical features are available.
-      </p>
-      <Panel className="mt-6" bodyClassName="divide-y divide-ink-100">
-        {[
-          ['Signed in', profile?.email, true],
-          ['Role assigned by an administrator', 'Pending', false],
-        ].map(([label, value, done]) => (
-          <div key={label} className="flex items-center justify-between gap-4 px-4 py-3 text-sm sm:px-5">
-            <span className="flex items-center gap-2.5">
-              <span className={`h-2 w-2 rounded-full ${done ? 'bg-pine-500' : 'bg-ink-300'}`} aria-hidden />
-              {label}
-            </span>
-            <span className="truncate text-ink-500">{value}</span>
-          </div>
-        ))}
-      </Panel>
-      <NotificationsPanel className="mt-6" />
-      <p className="mt-6 text-sm text-ink-600">
-        Meanwhile you can browse <Link className="link" to="/public/doctors">our doctors</Link> and{' '}
-        <Link className="link" to="/public/departments">departments</Link>.
-      </p>
-    </div>
-  )
 }
 
 // ── Patient ───────────────────────────────────────────────────────────────────

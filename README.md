@@ -89,25 +89,25 @@ them to every browser.
 
 ### First administrator
 
-Sign up in the app (the new account shows *Awaiting access*), copy its UID from Firebase Console →
+Sign up in the app (the new account starts as a patient), copy its UID from Firebase Console →
 Authentication → Users, then from `backend/`:
 
 ```bash
 python create_admin.py <firebase_uid> "Display Name" admin@example.com
 ```
 
-Assign every other role in the app under **Users & roles**. Doctor accounts must also be linked to
+Give staff roles in the app under **Users & roles** by changing the account's role away from patient. Doctor accounts must also be linked to
 their doctor record there; until then they see no appointments or clinical data.
 
 ### Patient onboarding
 
-1. A new account signs up and shows *Awaiting access*; admins get a notification.
-2. An admin chooses **Approve as patient** under **Users & roles** (role `patient`).
-3. The patient opens **My profile** (`/patient/profile`) and completes it once: name, date of birth,
+1. A new account signs up and is a patient straight away (role `patient`, no admin approval); admins get a
+   "New patient account" notification.
+2. The patient opens **My profile** (`/patient/profile`) and completes it once: name, date of birth,
    gender, phone, blood group, and an NID (18 and over) or birth certificate number (under 18). This creates
    the patient's own file (`POST /patients/me`); booking is refused with `409` until it exists.
    Blood group and identity numbers cannot be changed by the patient once saved (reception can).
-4. Booking asks for the NID / birth certificate number only if the file still lacks it, and saves it with
+3. Booking asks for the NID / birth certificate number only if the file still lacks it, and saves it with
    the booking in one transaction. If someone takes the same slot first, the patient sees a clear message
    and the free times refresh.
 
@@ -147,8 +147,8 @@ at most one paid Stripe attempt per bill; bills with payment history cannot be d
 ## Roles and permissions
 
 The server enforces everything (`backend/app/auth/permissions.py`, `ownership.py`). The frontend mirrors it
-only to decide what to show (`frontend/src/config/access.js`). Unknown roles and the default `user` role
-have no permissions.
+only to decide what to show (`frontend/src/config/access.js`). New accounts are patients, who see only
+their own data. Unknown roles and the retired `user` role have no permissions.
 
 | Resource | admin | receptionist | doctor | pharmacist | accountant | patient |
 |---|---|---|---|---|---|---|
@@ -333,7 +333,9 @@ Removing a file from Git does not remove it from history. Rotation is the fix.
 - Timestamps use the server's local clock (no time-zone handling); on Vercel that is UTC.
 - Notifications are polled (30 s), not pushed, and are in-app only.
 - If a walk-in patient later signs up online and completes a profile, a second file is created; staff merge
-  duplicates by hand. Setting a patient account back to `user` and approving it again also leads to a new file.
+  duplicates by hand.
+- The old default role `user` (no permissions) is retired: `python -m migrations` moves remaining `user`
+  accounts to `patient`, and the role stays valid in the database only for safety.
 - Stripe refunds are done in the Stripe Dashboard; MediTrack does not process refund webhooks.
 - `npm audit` reports `@grpc/grpc-js` via Firebase's Firestore package. The app imports only
   `firebase/app` and `firebase/auth`, so it is not in the browser bundle. No compatible fix exists yet.

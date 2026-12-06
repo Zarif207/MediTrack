@@ -38,7 +38,8 @@ def test_upgrades_an_older_schema_and_keeps_rows():
     current = _schema()
     with engine.begin() as conn:
         conn.execute(text(
-            "INSERT INTO user_profiles (firebase_uid, role, created_at) VALUES ('MIGRATE_KEEP', 'admin', :t)"),
+            "INSERT INTO user_profiles (firebase_uid, role, created_at) VALUES ('MIGRATE_KEEP', 'admin', :t),"
+            " ('MIGRATE_OLD_USER', 'user', :t)"),
             {"t": datetime.now()})
         # Roll the schema back to before doctor links, ownership guards and Stripe.
         conn.execute(text("DROP TABLE stripe_events, bill_payments, appointment_attachments, notifications"))
@@ -62,6 +63,8 @@ def test_upgrades_an_older_schema_and_keeps_rows():
     with engine.connect() as conn:
         assert conn.execute(text(
             "SELECT role FROM user_profiles WHERE firebase_uid = 'MIGRATE_KEEP'")).scalar() == "admin"
+        assert conn.execute(text(
+            "SELECT role FROM user_profiles WHERE firebase_uid = 'MIGRATE_OLD_USER'")).scalar() == "patient"
 
 
 def test_blood_group_check_stops_on_invalid_rows_without_changes(capsys):
@@ -152,6 +155,28 @@ def test_patient_link_uniqueness_stops_on_shared_files_without_changes(capsys):
     assert "uq_user_profiles_patient_id" in _schema()[3]
     user_profile_patient_unique.main()  # idempotent
     assert "already exists" in capsys.readouterr().out
+
+
+def test_user_role_to_patient_moves_only_user_accounts_and_is_idempotent(capsys):
+    from migrations import user_role_to_patient
+
+    with engine.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO user_profiles (firebase_uid, role, created_at) VALUES
+            ('MIG_U1', 'user', :t), ('MIG_U2', 'user', :t), ('MIG_DOC', 'doctor', :t), ('MIG_ADM', 'admin', :t)
+        """), {"t": datetime.now()})
+    user_role_to_patient.main()
+    assert "moved from 'user' to 'patient': 2" in capsys.readouterr().out
+    with engine.connect() as conn:
+        roles = dict(conn.execute(text(
+            "SELECT firebase_uid, role FROM user_profiles WHERE firebase_uid LIKE 'MIG_%'")).all())
+    assert roles == {"MIG_U1": "patient", "MIG_U2": "patient", "MIG_DOC": "doctor", "MIG_ADM": "admin"}
+    user_role_to_patient.main()
+    assert "moved from 'user' to 'patient': 0" in capsys.readouterr().out
+    # 'user' stays a valid role in the check constraint for old rows.
+    assert "ck_user_profiles_role" in _schema()[3]
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE user_profiles SET role = 'user' WHERE firebase_uid = 'MIG_U1'"))
 
 
 def test_vercel_build_skips_migrations_unless_requested(monkeypatch, capsys):
