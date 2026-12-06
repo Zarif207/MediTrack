@@ -9,8 +9,9 @@ Bring the database schema up to date. Run from backend/:
    created before those columns existed. On a current database each is a no-op.
 
 Every step only adds, so this is safe on a new database, an old one, or one
-that is already up to date. appointment_ownership checks existing data first
-and stops without changing anything if it finds rows it cannot migrate.
+that is already up to date. appointment_ownership, patient_blood_group_check,
+patient_identity_docs and user_profile_patient_unique check existing data
+first and stop without changing anything if they find rows they cannot migrate.
 """
 from sqlalchemy import inspect
 
@@ -22,9 +23,22 @@ from migrations import (
     add_patient_link,
     appointment_ownership,
     appointments_firebase_uid,
+    patient_blood_group_check,
+    patient_identity_docs,
+    user_profile_avatar,
+    user_profile_patient_unique,
 )
 
-STEPS = (add_patient_link, appointments_firebase_uid, appointment_ownership, add_doctor_link)
+STEPS = (
+    add_patient_link,
+    appointments_firebase_uid,
+    appointment_ownership,
+    add_doctor_link,
+    patient_blood_group_check,
+    patient_identity_docs,
+    user_profile_patient_unique,
+    user_profile_avatar,
+)
 
 
 def main() -> None:

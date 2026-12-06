@@ -33,10 +33,13 @@ FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node e2e/run.mjs
 
 Set `E2E_SHOTS=/some/dir` to save screenshots.
 
-## What it covers (91 checks)
+## What it covers (112 checks with fake Stripe, 103 with Stripe off)
 
-Homepage, signed out and signed in: every link and CTA lands on the right route, all photos load with alt text, one h1, no overflow, mobile header and menu. Sign-up through the UI → *Awaiting access*; admin assigns the patient role; booking with no patient
-file; the booking is listed and survives a reload; it is stored against the account UID; another
+Homepage, signed out and signed in: every link and CTA lands on the right route, all photos load with alt text, one h1, no overflow, mobile header and menu. Sign-up through the UI → *Awaiting access*; admin assigns the patient role; booking is
+gated until the patient completes its profile (UI prompt and `409` from the API); the patient creates its
+own file (`POST /patients/me`, a second attempt is `409`) and the admin is notified; booking through the
+UI; the booking is listed and survives a reload; it is stored against the account UID and the patient's
+own file; another
 patient gets `404`; patient-only navigation; **Back to home** from the desktop sidebar and the mobile
 drawer keeps the session and returning to the dashboard does not loop; sign-out lands on the home
 page signed out; protected pages then redirect to sign-in; sign-in through the UI returns to the

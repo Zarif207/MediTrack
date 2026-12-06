@@ -39,7 +39,7 @@ def create_prescription_endpoint(
     record = db.get(MedicalRecord, data.record_id)
     if record is not None and not can_access(current_user, record.appointment):
         raise not_found("Medical record")
-    return create_prescription(db, data)
+    return create_prescription(db, data, actor_uid=current_user.firebase_uid)
 
 
 @router.get("/", response_model=list[PrescriptionResponse])

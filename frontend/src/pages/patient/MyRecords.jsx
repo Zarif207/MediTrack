@@ -38,7 +38,7 @@ export default function MyRecords() {
           {records.map((r) => (
             <li key={r.record_id}>
               <Panel title={formatDate(r.record_date, { weekday: 'long' })}
-                description={`Record #${r.record_id} · appointment #${r.appointment_id}`}
+                description={`Record #${r.record_id} · appointment #${r.appointment_id}${r.patient_blood_group ? ` · Blood group ${r.patient_blood_group}` : ''}`}
                 bodyClassName="grid gap-4 p-4 sm:grid-cols-3 sm:p-5">
                 <Section label="Diagnosis">{r.diagnosis || 'Not recorded'}</Section>
                 <Section label="Symptoms">{r.symptoms || 'Not recorded'}</Section>

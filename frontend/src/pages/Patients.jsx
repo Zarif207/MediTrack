@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { RiAddLine, RiDeleteBinLine, RiPencilLine, RiUserHeartLine } from 'react-icons/ri'
 import { patientsApi } from '../services/api'
 import { useAsync } from '../hooks/useAsync'
@@ -15,29 +15,16 @@ import FormModal from '../components/ui/FormModal'
 import Modal from '../components/ui/Modal'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import DetailList from '../components/ui/DetailList'
+import { Badge } from '../components/ui/StatusBadge'
 import { FieldGrid, Input, Select, Textarea } from '../components/ui/Field'
 import { EmptyState } from '../components/ui/States'
 import { calcAge, formatDate, formatDateTime, fullName, plural, todayISO } from '../utils/format'
+import { IDENTITY_FIELDS, ageGroup } from '../utils/identity'
+import { BLOOD_GROUPS, GENDERS, validatePatient as validate } from '../utils/patientForm'
 
-const GENDERS = ['Female', 'Male', 'Other', 'Prefer not to say']
-const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
 const EMPTY = {
   first_name: '', last_name: '', date_of_birth: '', gender: '', phone: '',
-  email: '', address: '', blood_group: '', emergency_contact: '',
-}
-const PHONE = /^\+?[0-9()\-.\s]{6,20}$/
-
-function validate(v) {
-  const e = {}
-  if (!v.first_name.trim()) e.first_name = 'Enter a first name.'
-  if (!v.last_name.trim()) e.last_name = 'Enter a last name.'
-  if (!v.date_of_birth) e.date_of_birth = 'Enter a date of birth.'
-  else if (v.date_of_birth > todayISO()) e.date_of_birth = 'Date of birth cannot be in the future.'
-  if (!v.gender) e.gender = 'Choose an option.'
-  if (!PHONE.test(v.phone.trim())) e.phone = 'Enter a phone number (digits, spaces, + - ( ) only).'
-  if (v.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) e.email = 'Enter a valid email address.'
-  if (v.emergency_contact && !PHONE.test(v.emergency_contact.trim())) e.emergency_contact = 'Enter a phone number.'
-  return e
+  email: '', address: '', blood_group: '', emergency_contact: '', nid: '', birth_certificate_no: '',
 }
 
 export default function Patients() {
@@ -45,6 +32,7 @@ export default function Patients() {
   const { notify } = useToast()
   const canWrite = can('patients:write')
   const canDelete = can('patients:delete')
+  const canSeeIdentity = can('patients:identity')
 
   const { data, loading, error, reload } = useAsync(() => patientsApi.listAll(), [])
   const [search, setSearch] = useState('')
@@ -54,6 +42,8 @@ export default function Patients() {
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState(null)
   const form = useForm(EMPTY)
+  // Last complete age group of the DOB field, to notice when an edit flips it.
+  const lastAgeGroup = useRef(null)
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -64,14 +54,39 @@ export default function Patients() {
   function openForm(p) {
     setFormError(null)
     form.reset(p === 'new' ? EMPTY : Object.fromEntries(Object.keys(EMPTY).map((k) => [k, p[k] ?? ''])))
+    lastAgeGroup.current = p === 'new' ? null : ageGroup(p.date_of_birth)
     setEditing(p)
   }
 
+  const isNew = editing === 'new'
+  const bloodGroupRequired = isNew || !!editing?.blood_group
+  const dobGroup = ageGroup(form.values.date_of_birth)
+  const unchanged = (k) => !isNew && (form.values[k] ?? '') === (editing?.[k] ?? '')
+
+  function changeDob(e) {
+    const next = e.target.value
+    form.set('date_of_birth', next)
+    const group = ageGroup(next)
+    if (!group) return
+    // Crossing 18 hides one number field: clear it so a stale value is not sent.
+    if (lastAgeGroup.current && group !== lastAgeGroup.current) {
+      form.set(group === 'adult' ? 'birth_certificate_no' : 'nid', '')
+    }
+    lastAgeGroup.current = group
+  }
+
   async function save() {
-    const errs = validate(form.values)
+    const checkIdentity = isNew || !IDENTITY_FIELDS.every(unchanged)
+    const errs = validate(form.values, { requireBloodGroup: bloodGroupRequired, checkIdentity })
     form.setErrors(errs)
     if (Object.keys(errs).length) return
     const body = blankToNull(form.values)
+    // Legacy file still without a blood group: leave it unset rather than send null.
+    if (!isNew && body.blood_group === null) delete body.blood_group
+    // Only send DOB and identity numbers when they changed, so editing other
+    // details of an incomplete file does not trigger the identity rule.
+    for (const k of IDENTITY_FIELDS) if (unchanged(k)) delete body[k]
+    for (const k of ['nid', 'birth_certificate_no']) if (typeof body[k] === 'string') body[k] = body[k].trim() || null
     setBusy(true)
     setFormError(null)
     try {
@@ -112,7 +127,7 @@ export default function Patients() {
     <>
       <PageHeader
         title="Patients"
-        description="Clinical patient files. Online bookings can exist before a file is created."
+        description="Clinical patient files. Patients who book online create their own file when they complete their profile."
         actions={canWrite && <Button icon={RiAddLine} onClick={() => openForm('new')}>Add patient</Button>}
       />
       <Panel>
@@ -132,7 +147,10 @@ export default function Patients() {
           columns={[
             { key: 'name', header: 'Name', primary: true, render: (p) => (
               <span>
-                <span className="block font-medium text-ink-900">{fullName(p)}</span>
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-ink-900">
+                  {fullName(p)}
+                  {!p.identity_complete && <Badge tone="warn">Complete profile</Badge>}
+                </span>
                 <span className="block text-xs text-ink-500">#{p.patient_id}{p.email ? ` · ${p.email}` : ''}</span>
               </span>
             ) },
@@ -157,7 +175,15 @@ export default function Patients() {
         <FieldGrid>
           <Input label="First name" required maxLength={50} autoComplete="off" {...form.bind('first_name')} />
           <Input label="Last name" required maxLength={50} autoComplete="off" {...form.bind('last_name')} />
-          <Input label="Date of birth" type="date" required max={todayISO()} {...form.bind('date_of_birth')} />
+          <Input label="Date of birth" type="date" required max={todayISO()} {...form.bind('date_of_birth')} onChange={changeDob} />
+          {dobGroup === 'adult' && (
+            <Input label="NID" required inputMode="numeric" autoComplete="off" maxLength={17}
+              hint="National ID: 10, 13 or 17 digits" {...form.bind('nid')} />
+          )}
+          {dobGroup === 'child' && (
+            <Input label="Birth certificate number" required inputMode="numeric" autoComplete="off" maxLength={17}
+              hint="17 digits (patients under 18)" {...form.bind('birth_certificate_no')} />
+          )}
           <Select label="Gender" required {...form.bind('gender')}>
             <option value="">Select…</option>
             {GENDERS.map((g) => <option key={g}>{g}</option>)}
@@ -165,8 +191,8 @@ export default function Patients() {
           </Select>
           <Input label="Phone" type="tel" required maxLength={20} {...form.bind('phone')} />
           <Input label="Email" type="email" maxLength={150} {...form.bind('email')} />
-          <Select label="Blood group" {...form.bind('blood_group')}>
-            <option value="">Unknown</option>
+          <Select label="Blood group" required={bloodGroupRequired} {...form.bind('blood_group')}>
+            {(!bloodGroupRequired || !form.values.blood_group) && <option value="">{bloodGroupRequired ? 'Select…' : 'Not recorded'}</option>}
             {BLOOD_GROUPS.map((b) => <option key={b}>{b}</option>)}
           </Select>
           <Input label="Emergency contact" type="tel" maxLength={20} hint="Phone number" {...form.bind('emergency_contact')} />
@@ -181,6 +207,8 @@ export default function Patients() {
           <DetailList columns={2} items={[
             ['Date of birth', `${formatDate(viewing.date_of_birth)} (age ${calcAge(viewing.date_of_birth)})`],
             ['Gender', viewing.gender],
+            canSeeIdentity && ['NID', viewing.nid],
+            canSeeIdentity && ['Birth certificate number', viewing.birth_certificate_no],
             ['Phone', viewing.phone],
             ['Email', viewing.email],
             ['Blood group', viewing.blood_group],

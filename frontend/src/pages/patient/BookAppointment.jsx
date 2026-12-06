@@ -1,13 +1,19 @@
 /**
  * Patient self-booking — /patient/book-appointment
  *
- * No patient-record linking is needed: the server stores the booking against
- * the signed-in account. Slots come from GET /doctors/{id}/availability, which
- * returns times only.
+ * Patients complete their own profile once (which creates their patient file)
+ * before booking; until then this page shows that form. The server stores the
+ * booking against the signed-in account and its file. Slots come from
+ * GET /doctors/{id}/availability, which returns times only.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { RiCheckLine, RiStethoscopeLine } from 'react-icons/ri'
-import { appointmentsApi, departmentsApi, doctorsApi } from '../../services/api'
+import { appointmentsApi, departmentsApi, doctorsApi, patientsApi } from '../../services/api'
+import { useAuth } from '../../context/useAuth'
+import { CreateProfileForm } from './CompleteProfile'
+import FilePicker from '../../components/attachments/FilePicker'
+import UploadProgress from '../../components/attachments/UploadProgress'
+import { ATTACHMENTS_PER_APPOINTMENT } from '../../utils/files'
 import { useAsync } from '../../hooks/useAsync'
 import PageHeader from '../../components/ui/PageHeader'
 import Panel from '../../components/ui/Panel'
@@ -16,9 +22,12 @@ import { Input, Select, Textarea } from '../../components/ui/Field'
 import { Alert, EmptyState, ErrorState, LoadingState } from '../../components/ui/States'
 import DetailList from '../../components/ui/DetailList'
 import { doctorName, formatDate, formatTime, sentenceCase, todayISO } from '../../utils/format'
+import { BIRTH_CERT_PATTERN, NID_PATTERN, ageGroup, maskIdNumber } from '../../utils/identity'
 
 const MAX_DAYS_AHEAD = 180
 const REASON_MAX = 1000
+// Open times are re-checked quietly while the page is open.
+const AVAILABILITY_REFRESH_MS = 30_000
 
 function StepLabel({ n, children }) {
   return (
@@ -30,10 +39,25 @@ function StepLabel({ n, children }) {
 }
 
 function SlotGrid({ doctorId, date, value, onChange, refreshKey }) {
-  const { data, loading, error, reload } = useAsync(
+  const { data, loading, error, reload, setData } = useAsync(
     () => (doctorId && date ? doctorsApi.availability(doctorId, date) : Promise.resolve(null)),
     [doctorId, date, refreshKey],
   )
+
+  // Background refresh without the loading state, so the grid doesn't flicker.
+  useEffect(() => {
+    if (!doctorId || !date) return undefined
+    const timer = setInterval(() => {
+      doctorsApi.availability(doctorId, date).then(setData).catch(() => {})
+    }, AVAILABILITY_REFRESH_MS)
+    return () => clearInterval(timer)
+  }, [doctorId, date, setData])
+
+  // A selected time that someone else has just taken is deselected.
+  useEffect(() => {
+    if (value && data && !data.available.includes(value)) onChange('')
+  }, [data, value, onChange])
+
   if (!doctorId || !date) return <p className="text-sm text-ink-500">Choose a doctor and date to see open times.</p>
   if (loading) return <LoadingState label="Checking open times" />
   if (error) return <ErrorState error={error} onRetry={reload} title="Open times could not be loaded" />
@@ -73,8 +97,48 @@ function SlotGrid({ doctorId, date, value, onChange, refreshKey }) {
 }
 
 export default function BookAppointment() {
-  const lookups = useAsync(() => Promise.all([doctorsApi.listAll(), departmentsApi.listAll()]), [])
-  const [doctors, departments] = lookups.data ?? [[], []]
+  const { profile } = useAuth()
+  if (profile?.patient_id == null) {
+    return (
+      <>
+        <PageHeader title="Book an appointment"
+          description="First, complete your profile. We ask for these details once, to open your patient file." />
+        <Panel className="max-w-3xl" title="Complete your profile" bodyClassName="p-4 sm:p-6">
+          {/* Once saved, the refreshed account has a file and the booking form appears. */}
+          <CreateProfileForm submitLabel="Save and continue" />
+        </Panel>
+      </>
+    )
+  }
+  return <BookingForm />
+}
+
+/**
+ * The document the patient's age requires, and whether their file already has
+ * it. Mirrors the server: NID from 18, birth certificate number under 18.
+ */
+function requiredDocument(file) {
+  if (!file) return null
+  const adult = ageGroup(file.date_of_birth) === 'adult'
+  const field = adult ? 'nid' : 'birth_certificate_no'
+  return {
+    field,
+    label: adult ? 'NID' : 'Birth certificate number',
+    hint: adult ? 'National ID: 10, 13 or 17 digits' : '17 digits',
+    pattern: adult ? NID_PATTERN : BIRTH_CERT_PATTERN,
+    invalid: adult ? 'NID must be 10, 13 or 17 digits (numbers only).'
+      : 'Birth certificate number must be exactly 17 digits (numbers only).',
+    saved: file[field],
+  }
+}
+
+function BookingForm() {
+  const lookups = useAsync(
+    () => Promise.all([doctorsApi.listAll(), departmentsApi.listAll(), patientsApi.me()]), [])
+  const [doctors, departments, myFile] = lookups.data ?? [[], [], null]
+  const doc = requiredDocument(myFile)
+  const [docNumber, setDocNumber] = useState('')
+  const [docError, setDocError] = useState(null)
 
   const [dept, setDept] = useState('')
   const [doctorId, setDoctorId] = useState('')
@@ -85,36 +149,64 @@ export default function BookAppointment() {
   const [error, setError] = useState(null)
   const [booked, setBooked] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [slotTaken, setSlotTaken] = useState(null)
+  const [files, setFiles] = useState([])
+  const [uploads, setUploads] = useState([]) // files being sent to the booked appointment
+  const slotsRef = useRef(null)
 
   const deptName = useMemo(() => Object.fromEntries(departments.map((d) => [d.department_id, d.department_name])), [departments])
   const shownDoctors = dept ? doctors.filter((d) => String(d.department_id) === dept) : doctors
   const doctor = doctors.find((d) => String(d.doctor_id) === doctorId)
 
-  useEffect(() => { setSlot('') }, [doctorId, date])
+  useEffect(() => { setSlot(''); setSlotTaken(null) }, [doctorId, date])
 
   async function submit(e) {
     e.preventDefault()
     if (!doctorId || !date || !slot || submitting) return
+    const needsDoc = doc && !doc.saved
+    if (needsDoc) {
+      const value = docNumber.trim()
+      const problem = !value ? `Enter your ${doc.label === 'NID' ? 'NID' : 'birth certificate number'} to book.`
+        : !doc.pattern.test(value) ? doc.invalid : null
+      setDocError(problem)
+      if (problem) return
+    }
     setSubmitting(true)
     setError(null)
+    setSlotTaken(null)
     try {
       const appt = await appointmentsApi.book({
         doctor_id: Number(doctorId),
         appointment_date: date,
         appointment_time: slot.slice(0, 5),
         reason: reason.trim() || null,
+        ...(needsDoc ? { [doc.field]: docNumber.trim() } : {}),
       })
+      setUploads(files)
       setBooked(appt)
+      if (needsDoc) lookups.reload()
     } catch (err) {
-      setError(err)
-      if (err.status === 409) { setSlot(''); setRefreshKey((k) => k + 1) }
+      if (err.status === 409 && err.code === 'slot_taken') {
+        // Keep everything else the patient entered; only the time must change.
+        setSlotTaken(err.message)
+        setSlot('')
+        setRefreshKey((k) => k + 1)
+        slotsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      } else if (needsDoc && err.status === 422 && err.fieldErrors?.[doc.field]) {
+        setDocError(err.fieldErrors[doc.field])
+      } else if (needsDoc && err.status === 409 && /NID|birth certificate/.test(err.message)) {
+        setDocError(err.message)
+      } else {
+        setError(err)
+      }
     } finally {
       setSubmitting(false)
     }
   }
 
   function reset() {
-    setBooked(null); setDoctorId(''); setDate(''); setSlot(''); setReason(''); setError(null)
+    setBooked(null); setDoctorId(''); setDate(''); setSlot(''); setReason(''); setError(null); setSlotTaken(null)
+    setDocNumber(''); setDocError(null); setFiles([]); setUploads([])
   }
 
   if (booked) {
@@ -134,6 +226,13 @@ export default function BookAppointment() {
             ['Reference', <span className="font-mono text-[13px]">#{booked.appointment_id}</span>],
           ]} />
         </Panel>
+        {uploads.length > 0 && (
+          <div className="mt-6 space-y-2">
+            <h2 className="text-sm font-semibold">Your files</h2>
+            <UploadProgress appointmentId={booked.appointment_id} files={uploads} />
+            <p className="text-xs text-ink-500">Your booking is confirmed even if a file fails to upload.</p>
+          </div>
+        )}
         <div className="mt-6 flex flex-wrap gap-2">
           <Button to="/appointments">View my appointments</Button>
           <Button variant="secondary" onClick={reset}>Book another</Button>
@@ -193,7 +292,15 @@ export default function BookAppointment() {
               <StepLabel n={2}>Pick a date and time</StepLabel>
               <Input label="Date" type="date" required value={date} min={todayISO()} max={todayISO(MAX_DAYS_AHEAD)}
                 onChange={(e) => setDate(e.target.value)} className="max-w-xs" />
-              <SlotGrid doctorId={doctorId} date={date} value={slot} onChange={setSlot} refreshKey={refreshKey} />
+              <div ref={slotsRef} className="scroll-mt-24 space-y-3">
+                {slotTaken && (
+                  <Alert tone="warn" title="That time is no longer available" onDismiss={() => setSlotTaken(null)}>
+                    {slotTaken}
+                  </Alert>
+                )}
+                <SlotGrid doctorId={doctorId} date={date} value={slot}
+                  onChange={(t) => { setSlot(t); if (t) setSlotTaken(null) }} refreshKey={refreshKey} />
+              </div>
             </Panel>
 
             <Panel bodyClassName="space-y-4 p-4 sm:p-5">
@@ -202,6 +309,32 @@ export default function BookAppointment() {
                 onChange={(e) => setReason(e.target.value)}
                 hint={`Optional. Shared with the clinic only. ${reason.length}/${REASON_MAX}`} />
             </Panel>
+
+            <Panel bodyClassName="space-y-4 p-4 sm:p-5">
+              <StepLabel n={4}>Previous medical files (optional)</StepLabel>
+              <p className="text-sm text-ink-600">
+                Reports, prescriptions or scans the doctor should see. Only you, your doctor and the clinic&rsquo;s
+                administrators can open them.
+              </p>
+              <FilePicker files={files} onChange={setFiles} max={ATTACHMENTS_PER_APPOINTMENT} />
+            </Panel>
+
+            {doc && (
+              <Panel bodyClassName="space-y-4 p-4 sm:p-5">
+                <StepLabel n={5}>Identity document</StepLabel>
+                {doc.saved ? (
+                  <p className="text-sm text-ink-700">
+                    {doc.label} <span className="font-mono tabular-nums">{maskIdNumber(doc.saved)}</span>
+                    <span className="text-ink-500">, saved in your profile.</span>
+                  </p>
+                ) : (
+                  <Input label={doc.label} required inputMode="numeric" autoComplete="off" maxLength={17}
+                    value={docNumber} error={docError} className="max-w-xs"
+                    onChange={(e) => { setDocNumber(e.target.value); setDocError(null) }}
+                    hint={`${doc.hint}. Saved to your profile with this booking; after that only the clinic can change it.`} />
+                )}
+              </Panel>
+            )}
           </div>
 
           <aside className="lg:sticky lg:top-20 lg:self-start">

@@ -64,9 +64,11 @@ def build_world(db: Session) -> World:
                      email="ben.iyer@test.invalid", license_number="TEST-LIC-2")
     db.add_all([doctor, doctor2]); db.flush()
     pa = Patient(first_name="Alice", last_name="Synthetic", date_of_birth=date(1990, 1, 1),
-                 gender="Female", phone="+10000000011", email="alice@test.invalid", registered_at=now)
+                 gender="Female", phone="+10000000011", email="alice@test.invalid", registered_at=now,
+                 nid="1990010100011")
     pb = Patient(first_name="Bob", last_name="Synthetic", date_of_birth=date(1985, 6, 1),
-                 gender="Male", phone="+10000000012", email="bob@test.invalid", registered_at=now)
+                 gender="Male", phone="+10000000012", email="bob@test.invalid", registered_at=now,
+                 nid="1985060100012")
     db.add_all([pa, pb]); db.flush()
     appt_a = Appointment(patient_id=pa.patient_id, doctor_id=doctor.doctor_id,
                          appointment_date=date(2025, 8, 1), appointment_time=time(10, 0),
@@ -125,6 +127,22 @@ def build_world(db: Session) -> World:
         "bill_a": bill_a.bill_id, "bill_b": bill_b.bill_id, "medicine": med.medicine_id,
     }
     return w
+
+
+def legacy_booking(db: Session, uid: str, doctor_id: int, at: time = time(15, 0)) -> int:
+    """A booking made before patient profiles were required: owned by the account only."""
+    appt = Appointment(patient_id=None, doctor_id=doctor_id, firebase_uid=uid,
+                       appointment_date=future_weekday(7), appointment_time=at,
+                       status="scheduled", created_at=datetime.now())
+    db.add(appt)
+    db.commit()
+    return appt.appointment_id
+
+
+def make_legacy(db: Session, patient_id: int) -> None:
+    """A file registered before NID / birth certificate numbers were recorded."""
+    db.get(Patient, patient_id).nid = None
+    db.commit()
 
 
 def auth(uid: str) -> dict:

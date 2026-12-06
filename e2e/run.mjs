@@ -183,7 +183,7 @@ await go('/dashboard')
 await waitFor(textOnPage('Book appointment'), 'patient navigation')
 check(await js(textOnPage('My appointments')) && !(await js(textOnPage('Users & roles'))), 'patient sees patient navigation only')
 check(await js(textOnPage('Back to home')), 'sidebar shows "Back to home"')
-const order = (root) => `[...document.querySelectorAll('${root} nav[aria-label=Main] a')].slice(0, 2).map(a => a.textContent.trim()).join(' > ')`
+const order = (root) => `[...document.querySelectorAll('${root} nav[aria-label=Main] a')].slice(0, 2).map(a => (a.querySelector('.truncate') || a).textContent.trim()).join(' > ')`
 check((await js(order('aside'))) === 'Back to home > Overview', `desktop sidebar starts with "Back to home" directly above "Overview" [${await js(order('aside'))}]`)
 
 // Homepage while signed in as a patient.
@@ -199,7 +199,24 @@ await waitFor(`[...document.querySelectorAll('main a')].some(a => a.textContent.
 const openApp = await followLink('Open MediTrack', 'main')
 check(openApp === '/dashboard', 'closing section "Open MediTrack" → /dashboard')
 
-// 4. Book without a patient file.
+// 4. Onboarding: a patient account without a file is asked to complete its profile
+//    before booking; the patient then creates its own file (adult, with NID).
+await go('/patient/book-appointment')
+await waitFor(textOnPage('Complete your profile'), 'booking gate')
+check(await js(textOnPage('Complete your profile')) && !(await js(`!!document.querySelector('input[name=doctor]')`)), 'booking asks a patient without a file to complete the profile first')
+const patientToken = (await emuSignIn(`patient-${stamp}@example.com`, PASSWORD)).idToken
+const gated = await api('/appointments/book', patientToken, { method: 'POST', body: JSON.stringify({ doctor_id: 1, appointment_date: '2099-01-05', appointment_time: '10:00' }) })
+check(gated.status === 409, `booking API refuses a patient without a file (HTTP ${gated.status})`)
+const profileBody = JSON.stringify({ first_name: 'Erin', last_name: 'Example', date_of_birth: '1990-02-03', gender: 'Female', phone: '+1 555 0199', blood_group: 'B+', nid: `19900203${String(Date.now()).slice(-5)}` })
+const created = await api('/patients/me', patientToken, { method: 'POST', body: profileBody })
+const file = await created.json()
+check(created.status === 201 && file.patient_id > 0, `patient completes its own profile (HTTP ${created.status})`)
+const again = await api('/patients/me', patientToken, { method: 'POST', body: profileBody })
+check(again.status === 409, `a second profile is refused (HTTP ${again.status})`)
+const adminNotes = await (await api('/notifications?limit=50', admin.idToken)).json()
+check(adminNotes.some((n) => n.kind === 'profile_completed'), 'admin is notified that the patient completed the profile')
+check((await (await api('/notifications/unread-counts', admin.idToken)).json()).sections['/patients'] >= 1, 'admin sees an unread count for Patients')
+
 await go('/patient/book-appointment')
 await waitFor(`!!document.querySelector('input[name=doctor]')`, 'doctor list')
 await js(`document.querySelector('input[name=doctor]').click()`)
@@ -210,7 +227,7 @@ await waitFor(`document.querySelectorAll('[role=radio]:not([disabled])').length 
 await js(`document.querySelectorAll('[role=radio]:not([disabled])')[2].click()`)
 await clickText('Confirm booking', 'button')
 await waitFor(textOnPage('Your appointment is booked'), 'booking confirmation')
-check(await js(textOnPage('Your appointment is booked')), 'patient without a patient file books an appointment')
+check(await js(textOnPage('Your appointment is booked')), 'patient with a completed profile books an appointment')
 await shot('booked')
 
 await go('/appointments')
@@ -226,7 +243,7 @@ await api('/auth/register', other.idToken, { method: 'POST', body: '{}' })
 setRole(other.localId, 'patient')
 const adminList = await (await api('/appointments/', admin.idToken)).json()
 const mine = adminList.find((a) => a.firebase_uid === patientUid)
-check(Boolean(mine) && mine.patient_id === null, 'stored against the account UID with no patient file')
+check(Boolean(mine) && mine.patient_id === file.patient_id, "stored against the account UID and the patient's own file")
 check((await api(`/appointments/${mine.appointment_id}`, other.idToken)).status === 404, 'another patient gets 404 for it')
 check((await (await api('/appointments/', other.idToken)).json()).length === 0, "another patient's list is empty")
 check((await api('/patients/', other.idToken)).status === 200 && (await (await api('/patients/', other.idToken)).json()).length === 0, 'patient directory is not exposed')
@@ -242,16 +259,13 @@ async function webhook(evt) {
   return { status: r.status, body: await r.json() }
 }
 const stripeEvent = (id, type, sid, amount) => ({ id, object: 'event', type, created: Math.floor(Date.now() / 1000), livemode: false,
-  data: { object: { id: sid, object: 'checkout.session', status: 'complete', payment_status: 'paid', amount_total: amount, currency: 'usd', payment_intent: 'pi_e2e' } } })
+  data: { object: { id: sid, object: 'checkout.session', status: 'complete', payment_status: 'paid', amount_total: amount, currency: 'bdt', payment_intent: 'pi_e2e' } } })
 
-// Staff identify the patient: create a file, link the account, then issue a bill.
-const file = await (await api('/patients/', admin.idToken, { method: 'POST', body: JSON.stringify({ first_name: 'Erin', last_name: 'Example', date_of_birth: '1990-02-03', gender: 'Female', phone: '+1 555 0199' }) })).json()
-await api(`/auth/users/${patientUid}/link-patient`, admin.idToken, { method: 'PATCH', body: JSON.stringify({ patient_id: file.patient_id }) })
-const billRes = await api('/bills/', admin.idToken, { method: 'POST', body: JSON.stringify({ patient_id: file.patient_id, appointment_id: mine.appointment_id, amount: '45.00' }) })
+// Staff issue a bill against the patient's own file.
+const billRes = await api('/bills/', admin.idToken, { method: 'POST', body: JSON.stringify({ patient_id: file.patient_id, appointment_id: mine.appointment_id, amount: '1500.00' }) })
 const bill = await billRes.json()
-check(billRes.status === 201, `staff issue a 45.00 bill for the booking (HTTP ${billRes.status})`)
+check(billRes.status === 201, `staff issue a 1500.00 bill for the booking (HTTP ${billRes.status})`)
 const ONLINE = (await (await api('/bills/summary', admin.idToken)).json()).online_payment_enabled
-const patientToken = (await emuSignIn(`patient-${stamp}@example.com`, PASSWORD)).idToken
 
 // Only patients pay: every staff role is refused on a direct API call (real tokens).
 const staffTokens = { admin: admin.idToken }
@@ -329,9 +343,9 @@ if (ONLINE) {
     'success URL alone does not mark the bill paid')
 
   // Stripe confirms via signed webhook; a duplicate delivery is ignored.
-  const w1 = await webhook(stripeEvent('evt_e2e_1', 'checkout.session.completed', sid, 4500))
+  const w1 = await webhook(stripeEvent('evt_e2e_1', 'checkout.session.completed', sid, 150000))
   check(w1.status === 200 && w1.body.outcome === 'paid', `verified webhook marks the bill paid (${w1.body.outcome})`)
-  const w2 = await webhook(stripeEvent('evt_e2e_1', 'checkout.session.completed', sid, 4500))
+  const w2 = await webhook(stripeEvent('evt_e2e_1', 'checkout.session.completed', sid, 150000))
   check(w2.body.outcome === 'duplicate_event', 'duplicate webhook delivery is ignored')
   const forged = await fetch(`${API}/payments/stripe/webhook`, { method: 'POST', body: '{}', headers: { 'Stripe-Signature': 't=1,v1=bad' } })
   check(forged.status === 400, 'webhook with a bad signature is rejected (400)')
@@ -440,7 +454,7 @@ await waitFor(`location.pathname === '/dashboard' && ${textOnPage('Fully paid')}
 check(await js(textOnPage('Pending payments')) && await js(textOnPage('Fully paid')), 'staff Overview shows "Pending payments" and "Fully paid"')
 check(await js(`[...document.querySelectorAll('section')].some(s => s.innerText.startsWith('Fully paid') && s.innerText.includes('Erin Example'))`), 'the paid patient is listed under "Fully paid"')
 const appt2 = await (await api('/appointments/', admin.idToken, { method: 'POST', body: JSON.stringify({ patient_id: file.patient_id, doctor_id: mine.doctor_id, appointment_date: dayISO, appointment_time: '15:30' }) })).json()
-const bill2 = await (await api('/bills/', admin.idToken, { method: 'POST', body: JSON.stringify({ patient_id: file.patient_id, appointment_id: appt2.appointment_id, amount: '20.00' }) })).json()
+const bill2 = await (await api('/bills/', admin.idToken, { method: 'POST', body: JSON.stringify({ patient_id: file.patient_id, appointment_id: appt2.appointment_id, amount: '800.00' }) })).json()
 await go('/bills')
 await waitFor(textOnPage('Fully paid') + ' && ' + textOnPage('Pending payments') + ` && [...document.querySelectorAll('tbody tr')].length >= 2`, 'staff bills grouping')
 check(await js(textOnPage('Pending payments')) && await js(textOnPage('Fully paid')) && await js(textOnPage('All bills')), 'staff Bills page shows the same grouping')

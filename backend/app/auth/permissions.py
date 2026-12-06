@@ -16,7 +16,7 @@ from app.models.user_profile import STAFF_ROLES, VALID_ROLES
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "admin": frozenset({
         "users:manage",
-        "patients:read", "patients:write", "patients:delete",
+        "patients:read", "patients:write", "patients:delete", "patients:identity",
         "departments:write", "departments:delete",
         "doctors:write", "doctors:delete",
         "appointments:read", "appointments:write", "appointments:delete",
@@ -27,12 +27,12 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         "bills:read", "bills:write", "bills:delete",
     }),
     "receptionist": frozenset({
-        "patients:read", "patients:write",
+        "patients:read", "patients:write", "patients:identity",
         "appointments:read", "appointments:write",
         "bills:read", "bills:write",
     }),
     "doctor": frozenset({
-        "patients:read",
+        "patients:read", "patients:identity",
         "appointments:read",
         "medical_records:read", "medical_records:write",
         "medicines:read",

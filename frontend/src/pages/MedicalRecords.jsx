@@ -4,6 +4,7 @@ import { appointmentsApi, medicalRecordsApi } from '../services/api'
 import { optional, useAsync } from '../hooks/useAsync'
 import { useForm } from '../hooks/useForm'
 import { useAuth } from '../context/useAuth'
+import AttachmentList from '../components/attachments/AttachmentList'
 import { useToast } from '../components/ui/useToast'
 import PageHeader from '../components/ui/PageHeader'
 import Panel from '../components/ui/Panel'
@@ -22,7 +23,7 @@ import { formatDate, formatDateTime, formatTime, plural } from '../utils/format'
 const EMPTY = { appointment_id: '', diagnosis: '', symptoms: '', treatment_notes: '' }
 
 export default function MedicalRecords() {
-  const { can } = useAuth()
+  const { can, role } = useAuth()
   const { notify } = useToast()
   const canWrite = can('medical_records:write')
   const canDelete = can('medical_records:delete')
@@ -149,8 +150,15 @@ export default function MedicalRecords() {
         footer={canWrite && <Button variant="secondary" icon={RiPencilLine} onClick={() => { const r = viewing; setViewing(null); openForm(r) }}>Edit</Button>}>
         {viewing && <DetailList items={[
           ['Recorded', formatDateTime(viewing.record_date)],
+          ['Blood group', viewing.patient_blood_group],
           ['Diagnosis', viewing.diagnosis], ['Symptoms', viewing.symptoms], ['Treatment notes', viewing.treatment_notes],
         ]} />}
+        {viewing && ['admin', 'doctor'].includes(role) && (
+          <section className="mt-5 space-y-2 border-t border-ink-100 pt-4">
+            <h3 className="text-sm font-semibold">Patient files</h3>
+            <AttachmentList appointmentId={viewing.appointment_id} emptyText="The patient has not attached any files." />
+          </section>
+        )}
       </Modal>
 
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} onConfirm={confirmDelete}

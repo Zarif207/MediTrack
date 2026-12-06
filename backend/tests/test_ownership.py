@@ -1,7 +1,7 @@
 """Patients see only their own clinical data; everything else looks absent."""
 import pytest
 
-from tests.factories import auth, future_weekday
+from tests.factories import auth, future_weekday, legacy_booking
 
 RESOURCES = [
     # (list path, id key in response, own-id world key, other-id world key)
@@ -69,12 +69,10 @@ def test_patient_cannot_mutate_anything(client, world):
     assert client.delete(f"/medical-records/{world.ids['record_a']}", headers=h).status_code == 403
 
 
-def test_records_on_a_uid_booking_become_visible_to_the_booker(client, world):
-    """Staff associate an unlinked booking with a record; the booker sees the clinical note."""
+def test_records_on_a_uid_booking_become_visible_to_the_booker(client, db, world):
+    """Staff associate a legacy account-only booking with a record; the booker sees the clinical note."""
     uid = world.uids["patient_u"]
-    appt = client.post("/appointments/book", headers=auth(uid), json={
-        "doctor_id": world.ids["doctor"], "appointment_date": future_weekday(7).isoformat(),
-        "appointment_time": "15:00"}).json()
+    appt = {"appointment_id": legacy_booking(db, uid, world.ids["doctor"])}
 
     # Clinical records require a patient record on the appointment.
     r = client.post("/medical-records/", headers=auth(world.uids["doctor"]),
@@ -83,7 +81,8 @@ def test_records_on_a_uid_booking_become_visible_to_the_booker(client, world):
 
     new_patient = client.post("/patients/", headers=auth(world.uids["receptionist"]), json={
         "first_name": "Una", "last_name": "Unlinked", "date_of_birth": "1999-09-09",
-        "gender": "Female", "phone": "+1 555 0101"}).json()
+        "gender": "Female", "phone": "+1 555 0101", "blood_group": "A+",
+        "nid": "1999090900101"}).json()
     r = client.patch(f"/appointments/{appt['appointment_id']}", headers=auth(world.uids["receptionist"]),
                      json={"patient_id": new_patient["patient_id"]})
     assert r.status_code == 200

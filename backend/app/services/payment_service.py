@@ -222,6 +222,9 @@ def _apply_paid_session(db: Session, payment: BillPayment, session) -> str:
     bill.payment_status = "paid"
     bill.paid_at = datetime.now()
     bill.payment_method = PAYMENT_METHOD_LABEL
+    from app.services.notification_service import bill_paid_event
+
+    bill_paid_event(db, bill, bill.appointment)
     return "paid"
 
 

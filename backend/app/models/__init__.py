@@ -1,9 +1,11 @@
 from app.models.appointment import Appointment
+from app.models.attachment import AppointmentAttachment
 from app.models.bill import Bill
 from app.models.department import Department
 from app.models.doctor import Doctor
 from app.models.medical_record import MedicalRecord
 from app.models.medicine import Medicine
+from app.models.notification import Notification
 from app.models.patient import Patient
 from app.models.payment import BillPayment, StripeEvent
 from app.models.prescription import Prescription
@@ -15,6 +17,7 @@ __all__ = [
     "Doctor",
     "Patient",
     "Appointment",
+    "AppointmentAttachment",
     "MedicalRecord",
     "Prescription",
     "Medicine",
@@ -23,4 +26,5 @@ __all__ = [
     "UserProfile",
     "BillPayment",
     "StripeEvent",
+    "Notification",
 ]

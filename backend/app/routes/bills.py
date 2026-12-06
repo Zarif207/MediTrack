@@ -31,10 +31,10 @@ router = APIRouter(prefix="/bills", tags=["Bills"])
 @router.post("/", response_model=BillResponse, status_code=status.HTTP_201_CREATED)
 def create_bill_endpoint(
     data: BillCreate,
-    _: Annotated[UserProfile, Depends(require_permission("bills:write"))],
+    current_user: Annotated[UserProfile, Depends(require_permission("bills:write"))],
     db: Session = Depends(get_db),
 ):
-    return create_bill(db, data)
+    return create_bill(db, data, actor_uid=current_user.firebase_uid)
 
 
 @router.get("/", response_model=list[BillResponse])
@@ -118,7 +118,7 @@ def get_bill_endpoint(
 def update_bill_endpoint(
     bill_id: IdPath,
     data: BillUpdate,
-    _: Annotated[UserProfile, Depends(require_permission("bills:write"))],
+    current_user: Annotated[UserProfile, Depends(require_permission("bills:write"))],
     db: Session = Depends(get_db),
 ):
     # Locked so a Stripe confirmation for this bill cannot interleave with the edit.
@@ -133,7 +133,7 @@ def update_bill_endpoint(
             detail="This bill was paid online. Refund it in the Stripe Dashboard first; "
                    "after that it can only be marked cancelled.",
         )
-    bill = update_bill(db, bill_id, data)
+    bill = update_bill(db, bill_id, data, actor_uid=current_user.firebase_uid)
     # A changed amount or a bill that is no longer pending must not stay payable
     # through a Checkout Session created earlier.
     if bill.amount != old_amount or (old_status == "pending" and bill.payment_status != "pending"):

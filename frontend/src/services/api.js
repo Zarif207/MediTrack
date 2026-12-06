@@ -16,11 +16,13 @@ const BASE = (import.meta.env.VITE_API_BASE_URL ?? '/api').replace(/\/$/, '')
 export const SESSION_EXPIRED_EVENT = 'meditrack:session-expired'
 
 export class ApiError extends Error {
-  constructor(message, { status = 0, fieldErrors = {}, cause } = {}) {
+  constructor(message, { status = 0, fieldErrors = {}, code = null, cause } = {}) {
     super(message, { cause })
     this.name = 'ApiError'
     this.status = status
     this.fieldErrors = fieldErrors
+    // Machine-readable reason from the X-Error-Code header (e.g. 'slot_taken').
+    this.code = code
   }
 
   get isNetwork() { return this.status === 0 }
@@ -46,6 +48,7 @@ const FIELD_LABELS = {
   payment_method: 'Payment method', blood_group: 'Blood group',
   emergency_contact: 'Emergency contact', medicine_id: 'Medicine',
   prescription_id: 'Prescription', record_id: 'Medical record',
+  nid: 'NID', birth_certificate_no: 'Birth certificate number',
 }
 
 function humanField(name) {
@@ -57,7 +60,7 @@ function cleanValidationMessage(msg = '') {
   return msg.replace(/^Value error, /, '').replace(/^String should/, 'Should')
 }
 
-function toApiError(status, data) {
+function toApiError(status, data, code = null) {
   const detail = data?.detail
   if (status === 422 && Array.isArray(detail)) {
     const fieldErrors = {}
@@ -74,7 +77,7 @@ function toApiError(status, data) {
     return new ApiError('Something went wrong on our side. Please try again.', { status })
   }
   const message = typeof detail === 'string' && detail ? detail : STATUS_MESSAGES[status] ?? `Request failed (${status}).`
-  return new ApiError(message, { status })
+  return new ApiError(message, { status, code })
 }
 
 async function currentToken(forceRefresh = false) {
@@ -122,8 +125,65 @@ async function request(method, path, { body, params } = {}) {
 
   if (res.status === 204) return null
   const data = await res.json().catch(() => null)
-  if (!res.ok) throw toApiError(res.status, data)
+  if (!res.ok) throw toApiError(res.status, data, res.headers.get('X-Error-Code'))
   return data
+}
+
+/**
+ * Upload one file as multipart/form-data (field "file"). Uses XHR so the
+ * caller can show progress: onProgress(fraction 0..1).
+ */
+function xhrUpload(method, path, file, token, onProgress) {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open(method, new URL(`${BASE}${path}`, window.location.origin))
+    xhr.setRequestHeader('Accept', 'application/json')
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total) }
+    xhr.onload = () => {
+      let data = null
+      try { data = JSON.parse(xhr.responseText) } catch { /* not JSON */ }
+      resolve({ status: xhr.status, data, code: xhr.getResponseHeader('X-Error-Code') })
+    }
+    xhr.onerror = () => resolve({ status: 0, data: null, code: null })
+    const form = new FormData()
+    form.append('file', file)
+    xhr.send(form)
+  })
+}
+
+async function upload(method, path, file, onProgress) {
+  let token = await currentToken()
+  let res = await xhrUpload(method, path, file, token, onProgress)
+  if (res.status === 401 && token) {
+    token = await currentToken(true)
+    if (token) res = await xhrUpload(method, path, file, token, onProgress)
+    if (res.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+  }
+  if (res.status === 0) {
+    throw new ApiError('Cannot reach the MediTrack server. Check your connection and try again.', { status: 0 })
+  }
+  if (res.status < 200 || res.status >= 300) throw toApiError(res.status, res.data, res.code)
+  return res.data
+}
+
+/**
+ * Fetch a protected file with the Bearer token (a plain link cannot send it).
+ * Returns { blob, filename }.
+ */
+async function download(path) {
+  let token = await currentToken()
+  let res = await send('GET', path, { token })
+  if (res.status === 401 && token) {
+    token = await currentToken(true)
+    if (token) res = await send('GET', path, { token })
+  }
+  if (!res.ok) throw toApiError(res.status, await res.json().catch(() => null))
+  const disposition = res.headers.get('Content-Disposition') ?? ''
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(disposition)
+  const plain = /filename="([^"]+)"/i.exec(disposition)
+  const filename = star ? decodeURIComponent(star[1]) : plain?.[1] ?? 'download'
+  return { blob: await res.blob(), filename }
 }
 
 const get = (path, params) => request('GET', path, { params })
@@ -164,13 +224,22 @@ export const authApi = {
   updateMe: (body) => patch('/auth/me', body),
   listUsers: () => get('/auth/users'),
   setRole: (uid, role) => patch(`/auth/users/${encodeURIComponent(uid)}/role`, { role }),
-  linkPatient: (uid, patientId) =>
-    patch(`/auth/users/${encodeURIComponent(uid)}/link-patient`, { patient_id: patientId }),
   linkDoctor: (uid, doctorId) =>
     patch(`/auth/users/${encodeURIComponent(uid)}/link-doctor`, { doctor_id: doctorId }),
+  /** Profile picture: JPEG/PNG/WEBP up to 2 MB. Returns the updated profile. */
+  setAvatar: (file, onProgress) => upload('PUT', '/auth/me/avatar', file, onProgress),
+  removeAvatar: () => del('/auth/me/avatar'),
+  myAvatar: () => download('/auth/me/avatar'),
+  userAvatar: (uid) => download(`/auth/users/${encodeURIComponent(uid)}/avatar`),
 }
 
-export const patientsApi = resource('/patients/')
+export const patientsApi = {
+  ...resource('/patients/'),
+  /** The signed-in patient's own file; 404 until they complete their profile. */
+  me: () => get('/patients/me'),
+  createMe: (body) => post('/patients/me', body),
+  updateMe: (body) => patch('/patients/me', body),
+}
 export const departmentsApi = resource('/departments/')
 export const doctorsApi = {
   ...resource('/doctors/'),
@@ -181,10 +250,28 @@ export const appointmentsApi = {
   book: (body) => post('/appointments/book', body),
   cancel: (id) => post(`/appointments/${id}/cancel`),
 }
+export const attachmentsApi = {
+  list: (appointmentId) => get(`/appointments/${appointmentId}/attachments`),
+  upload: (appointmentId, file, onProgress) =>
+    upload('POST', `/appointments/${appointmentId}/attachments`, file, onProgress),
+  download: (attachmentId) => download(`/attachments/${attachmentId}/download`),
+  remove: (attachmentId) => del(`/attachments/${attachmentId}`),
+}
+export const notificationsApi = {
+  list: (params) => get('/notifications', params),
+  counts: () => get('/notifications/unread-counts'),
+  read: (id) => post(`/notifications/${id}/read`),
+  /** Marks every unread notification read, or only those of one sidebar section. */
+  readAll: (section) => post('/notifications/read-all', section ? { section } : {}),
+}
 export const medicalRecordsApi = resource('/medical-records/')
 export const medicinesApi = resource('/medicines/')
 export const prescriptionsApi = resource('/prescriptions/')
-export const prescriptionItemsApi = resource('/prescription-items/')
+export const prescriptionItemsApi = {
+  ...resource('/prescription-items/'),
+  /** Adds up to 20 medicines to one prescription; all are saved or none. */
+  bulkCreate: (body) => post('/prescription-items/bulk', body),
+}
 export const billsApi = {
   ...resource('/bills/'),
   summary: () => get('/bills/summary'),

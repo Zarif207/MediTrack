@@ -8,7 +8,7 @@
 import {
   RiDashboardLine, RiCalendarScheduleLine, RiCalendarCheckLine, RiUserHeartLine,
   RiStethoscopeLine, RiHospitalLine, RiFileList3Line, RiCapsuleLine,
-  RiMedicineBottleLine, RiListCheck3, RiBillLine, RiShieldUserLine, RiUser3Line,
+  RiMedicineBottleLine, RiListCheck3, RiBillLine, RiShieldUserLine, RiUser3Line, RiProfileLine,
 } from 'react-icons/ri'
 
 import { isPatient, isStaff, staffCan as can } from './access'
@@ -28,6 +28,7 @@ export const NAV_SECTIONS = [
       { to: '/medical-records', label: 'Visit records', icon: RiFileList3Line, visible: isPatient },
       { to: '/prescriptions', label: 'Prescriptions', icon: RiCapsuleLine, visible: isPatient },
       { to: '/bills', label: 'Bills', icon: RiBillLine, visible: isPatient },
+      { to: '/patient/profile', label: 'My profile', icon: RiProfileLine, visible: isPatient },
     ],
   },
   {

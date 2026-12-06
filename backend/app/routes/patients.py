@@ -3,30 +3,78 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import allow_patient_or, require_permission
+from app.auth.dependencies import allow_patient_or, require_patient, require_permission
 from app.auth.ownership import is_patient, not_found
+from app.auth.permissions import has_permission
 from app.database.dependencies import get_db
+from app.models.patient import Patient
 from app.models.user_profile import UserProfile
 from app.routes.params import IdPath, Limit, Skip
-from app.schemas.patient import PatientCreate, PatientResponse, PatientUpdate
+from app.schemas.patient import (
+    PatientCreate,
+    PatientResponse,
+    PatientSelfCreate,
+    PatientSelfUpdate,
+    PatientUpdate,
+)
 from app.services.patient_service import (
+    create_own_patient,
     create_patient,
     delete_patient,
     get_patient,
     get_patients,
+    update_own_patient,
     update_patient,
 )
 
 router = APIRouter(prefix="/patients", tags=["Patients"])
 
 
+def _visible(user: UserProfile, patient: Patient) -> PatientResponse:
+    """NID and birth certificate numbers only for roles that need them, and the patient."""
+    response = PatientResponse.model_validate(patient)
+    if is_patient(user) or has_permission(user.role, "patients:identity"):
+        return response
+    return response.model_copy(update={"nid": None, "birth_certificate_no": None})
+
+
+# ── The caller's own file (declared before /{patient_id}) ─────────────────────
+
+PatientUser = Annotated[UserProfile, Depends(require_patient())]
+_NO_FILE = "Complete your patient profile."
+
+
+def _own_file(db: Session, user: UserProfile) -> Patient:
+    patient = get_patient(db, user.patient_id) if user.patient_id is not None else None
+    if patient is None:
+        raise HTTPException(status_code=404, detail=_NO_FILE)
+    return patient
+
+
+@router.get("/me", response_model=PatientResponse)
+def get_my_patient_file(current_user: PatientUser, db: Session = Depends(get_db)):
+    return PatientResponse.model_validate(_own_file(db, current_user))
+
+
+@router.post("/me", response_model=PatientResponse, status_code=status.HTTP_201_CREATED)
+def create_my_patient_file(data: PatientSelfCreate, current_user: PatientUser, db: Session = Depends(get_db)):
+    return PatientResponse.model_validate(create_own_patient(db, current_user, data))
+
+
+@router.patch("/me", response_model=PatientResponse)
+def update_my_patient_file(data: PatientSelfUpdate, current_user: PatientUser, db: Session = Depends(get_db)):
+    return PatientResponse.model_validate(update_own_patient(db, _own_file(db, current_user), data))
+
+
+# ── Staff ─────────────────────────────────────────────────────────────────────
+
 @router.post("/", response_model=PatientResponse, status_code=status.HTTP_201_CREATED)
 def create_patient_endpoint(
     data: PatientCreate,
-    _: Annotated[UserProfile, Depends(require_permission("patients:write"))],
+    current_user: Annotated[UserProfile, Depends(require_permission("patients:write"))],
     db: Session = Depends(get_db),
 ):
-    return create_patient(db, data)
+    return _visible(current_user, create_patient(db, data))
 
 
 @router.get("/", response_model=list[PatientResponse])
@@ -41,9 +89,9 @@ def list_patients(
         if current_user.patient_id is None or skip > 0:
             return []
         record = get_patient(db, current_user.patient_id)
-        return [record] if record else []
+        return [_visible(current_user, record)] if record else []
 
-    return get_patients(db, skip=skip, limit=limit)
+    return [_visible(current_user, p) for p in get_patients(db, skip=skip, limit=limit)]
 
 
 @router.get("/{patient_id}", response_model=PatientResponse)
@@ -58,20 +106,20 @@ def retrieve_patient(
     patient = get_patient(db, patient_id)
     if patient is None:
         raise HTTPException(status_code=404, detail="Patient not found.")
-    return patient
+    return _visible(current_user, patient)
 
 
 @router.patch("/{patient_id}", response_model=PatientResponse)
 def edit_patient(
     patient_id: IdPath,
     data: PatientUpdate,
-    _: Annotated[UserProfile, Depends(require_permission("patients:write"))],
+    current_user: Annotated[UserProfile, Depends(require_permission("patients:write"))],
     db: Session = Depends(get_db),
 ):
     patient = get_patient(db, patient_id)
     if patient is None:
         raise HTTPException(status_code=404, detail="Patient not found.")
-    return update_patient(db, patient, data)
+    return _visible(current_user, update_patient(db, patient, data))
 
 
 @router.delete("/{patient_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -57,3 +57,10 @@ class MedicalRecord(Base):
     @property
     def patient_name(self) -> str | None:
         return self.appointment.patient_name if self.appointment else None
+
+    @property
+    def patient_blood_group(self) -> str | None:
+        appointment = self.appointment
+        if appointment is None or appointment.patient is None:
+            return None
+        return appointment.patient.blood_group

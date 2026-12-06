@@ -18,6 +18,14 @@ def _schema():
     return set(insp.get_table_names()), {c["name"] for c in insp.get_columns("user_profiles")}, indexes, constraints
 
 
+IDENTITY_CONSTRAINTS = {"uq_patients_nid", "uq_patients_birth_certificate_no",
+                        "ck_patients_nid_format", "ck_patients_birth_cert_format"}
+
+
+def _patient_columns():
+    return {c["name"] for c in inspect(engine).get_columns("patients")}
+
+
 def test_current_schema_is_a_no_op_and_repeatable(capsys):
     before = _schema()
     migrate()
@@ -33,17 +41,117 @@ def test_upgrades_an_older_schema_and_keeps_rows():
             "INSERT INTO user_profiles (firebase_uid, role, created_at) VALUES ('MIGRATE_KEEP', 'admin', :t)"),
             {"t": datetime.now()})
         # Roll the schema back to before doctor links, ownership guards and Stripe.
-        conn.execute(text("DROP TABLE stripe_events, bill_payments"))
+        conn.execute(text("DROP TABLE stripe_events, bill_payments, appointment_attachments, notifications"))
         conn.execute(text("ALTER TABLE user_profiles DROP COLUMN doctor_id"))
         conn.execute(text("DROP INDEX uq_appointments_doctor_active_slot"))
         conn.execute(text("ALTER TABLE user_profiles DROP CONSTRAINT ck_user_profiles_role"))
+        conn.execute(text("ALTER TABLE patients DROP CONSTRAINT ck_patients_blood_group"))
+        conn.execute(text("ALTER TABLE patients DROP COLUMN nid, DROP COLUMN birth_certificate_no"))
+        conn.execute(text("ALTER TABLE user_profiles DROP CONSTRAINT uq_user_profiles_patient_id"))
+        conn.execute(text("ALTER TABLE user_profiles DROP COLUMN avatar_path, DROP COLUMN avatar_updated_at"))
 
     migrate()
 
     assert _schema() == current
+    assert "ck_patients_blood_group" in _schema()[3]
+    assert {"nid", "birth_certificate_no"} <= _patient_columns()
+    assert IDENTITY_CONSTRAINTS <= _schema()[3]
+    assert "uq_user_profiles_patient_id" in _schema()[3]
+    assert {"appointment_attachments", "notifications"} <= _schema()[0]
+    assert {"avatar_path", "avatar_updated_at"} <= _schema()[1]
     with engine.connect() as conn:
         assert conn.execute(text(
             "SELECT role FROM user_profiles WHERE firebase_uid = 'MIGRATE_KEEP'")).scalar() == "admin"
+
+
+def test_blood_group_check_stops_on_invalid_rows_without_changes(capsys):
+    import pytest
+
+    from migrations import patient_blood_group_check
+
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE patients DROP CONSTRAINT ck_patients_blood_group"))
+        pid = conn.execute(text("""
+            INSERT INTO patients (first_name, last_name, date_of_birth, gender, phone, blood_group, registered_at)
+            VALUES ('Legacy', 'Row', '1980-01-01', 'Male', '+10000000099', 'A', :t) RETURNING patient_id
+        """), {"t": datetime.now()}).scalar()
+    try:
+        with pytest.raises(SystemExit):
+            patient_blood_group_check.main()
+        assert f"ids [{pid}]" in capsys.readouterr().out
+        assert "ck_patients_blood_group" not in _schema()[3]
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT blood_group FROM patients WHERE patient_id = :id"),
+                                {"id": pid}).scalar() == "A"
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE patients SET blood_group = 'A+' WHERE patient_id = :id"), {"id": pid})
+        patient_blood_group_check.main()
+    assert "ck_patients_blood_group" in _schema()[3]
+
+
+def test_identity_docs_reports_missing_documents_and_stops_on_bad_rows(capsys):
+    import pytest
+
+    from migrations import patient_identity_docs
+
+    with engine.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO patients (first_name, last_name, date_of_birth, gender, phone, registered_at) VALUES
+            ('Old', 'Adult', '1980-01-01', 'Male', '+10000000097', :t),
+            ('Old', 'Child', '2020-01-01', 'Female', '+10000000098', :t)
+        """), {"t": datetime.now()})
+    patient_identity_docs.main()
+    assert "missing their required document: 2 (1 adult(s)" in capsys.readouterr().out
+
+    # Columns that already hold invalid values: report the ids and change nothing.
+    with engine.begin() as conn:
+        for name in IDENTITY_CONSTRAINTS:
+            conn.execute(text(f"ALTER TABLE patients DROP CONSTRAINT {name}"))
+        ids = conn.execute(text("SELECT patient_id FROM patients ORDER BY patient_id")).scalars().all()
+        conn.execute(text("UPDATE patients SET nid = '12AB' WHERE patient_id = :id"), {"id": ids[0]})
+    try:
+        with pytest.raises(SystemExit):
+            patient_identity_docs.main()
+        assert f"invalid format: ids [{ids[0]}]" in capsys.readouterr().out
+        assert not IDENTITY_CONSTRAINTS & _schema()[3]
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE patients SET nid = NULL WHERE patient_id = :id"), {"id": ids[0]})
+        patient_identity_docs.main()
+    assert IDENTITY_CONSTRAINTS <= _schema()[3]
+
+
+def test_patient_link_uniqueness_stops_on_shared_files_without_changes(capsys):
+    import pytest
+
+    from migrations import user_profile_patient_unique
+
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE user_profiles DROP CONSTRAINT uq_user_profiles_patient_id"))
+        pid = conn.execute(text("""
+            INSERT INTO patients (first_name, last_name, date_of_birth, gender, phone, registered_at)
+            VALUES ('Shared', 'File', '1980-01-01', 'Male', '+10000000096', :t) RETURNING patient_id
+        """), {"t": datetime.now()}).scalar()
+        conn.execute(text("""
+            INSERT INTO user_profiles (firebase_uid, role, patient_id, created_at) VALUES
+            ('MIG_A', 'patient', :p, :t), ('MIG_B', 'patient', :p, :t)
+        """), {"p": pid, "t": datetime.now()})
+    try:
+        with pytest.raises(SystemExit):
+            user_profile_patient_unique.main()
+        assert f"patient file {pid} is linked to 2 accounts: ['MIG_A', 'MIG_B']" in capsys.readouterr().out
+        assert "uq_user_profiles_patient_id" not in _schema()[3]
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT count(*) FROM user_profiles WHERE patient_id = :p"),
+                                {"p": pid}).scalar() == 2
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE user_profiles SET patient_id = NULL WHERE firebase_uid = 'MIG_B'"))
+        user_profile_patient_unique.main()
+    assert "uq_user_profiles_patient_id" in _schema()[3]
+    user_profile_patient_unique.main()  # idempotent
+    assert "already exists" in capsys.readouterr().out
 
 
 def test_vercel_build_skips_migrations_unless_requested(monkeypatch, capsys):

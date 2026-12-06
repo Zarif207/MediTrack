@@ -39,6 +39,9 @@ from app.schemas.appointment import (
     AppointmentUpdate,
     PatientBookingRequest,
 )
+from app.schemas.patient import ADULT_AGE, age_on, dhaka_today
+from app.services.notification_service import appointment_event
+from app.services.patient_service import UNIQUE_MESSAGES
 
 SLOT_MINUTES = 30
 OPENS_AT = time(9, 0)
@@ -55,6 +58,13 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
 }
 
 _SLOT_TAKEN = "The doctor already has an active appointment at that date and time."
+# Shown to a patient who loses a race for a slot. The header lets the frontend
+# recognise the case without parsing the message.
+SLOT_TAKEN_FOR_PATIENT = (
+    "Sorry, this time slot was just booked by another patient. "
+    "Please choose another available time."
+)
+SLOT_TAKEN_HEADERS = {"X-Error-Code": "slot_taken"}
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -100,6 +110,7 @@ def _check_slot_free(
     appointment_date: date,
     appointment_time: time,
     exclude_appointment_id: int | None = None,
+    detail: str = _SLOT_TAKEN,
 ) -> None:
     stmt = select(Appointment.appointment_id).where(
         Appointment.doctor_id == doctor_id,
@@ -110,22 +121,53 @@ def _check_slot_free(
     if exclude_appointment_id is not None:
         stmt = stmt.where(Appointment.appointment_id != exclude_appointment_id)
     if db.scalars(stmt.limit(1)).first() is not None:
-        raise HTTPException(status_code=409, detail=_SLOT_TAKEN)
+        raise HTTPException(status_code=409, detail=detail, headers=SLOT_TAKEN_HEADERS)
 
 
-def _commit(db: Session, appointment: Appointment | None = None) -> None:
+def _commit(
+    db: Session, appointment: Appointment | None = None, slot_detail: str = _SLOT_TAKEN
+) -> None:
     try:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         if "uq_appointments_doctor_active_slot" in str(exc.orig):
-            raise HTTPException(status_code=409, detail=_SLOT_TAKEN) from exc
+            raise HTTPException(
+                status_code=409, detail=slot_detail, headers=SLOT_TAKEN_HEADERS
+            ) from exc
+        constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        if constraint in UNIQUE_MESSAGES:
+            raise HTTPException(status_code=409, detail=UNIQUE_MESSAGES[constraint]) from exc
         raise HTTPException(
             status_code=409,
             detail="The appointment conflicts with existing data.",
         ) from exc
     if appointment is not None:
         db.refresh(appointment)
+
+
+def _fill_identity_document(db: Session, patient_id: int, data: PatientBookingRequest) -> None:
+    """
+    Make sure the booking patient's file holds the document their age requires
+    (NID from 18, birth certificate number under 18, Asia/Dhaka date). A value
+    already on file wins and the request's is ignored; a missing one must be in
+    the request and is saved with the booking (same commit, same rollback).
+    """
+    patient = db.scalars(
+        select(Patient)
+        .where(Patient.patient_id == patient_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one()
+    if age_on(patient.date_of_birth, dhaka_today()) >= ADULT_AGE:
+        if patient.nid is None:
+            if data.nid is None:
+                raise HTTPException(status_code=422, detail="Enter your NID to book.")
+            patient.nid = data.nid
+    elif patient.birth_certificate_no is None:
+        if data.birth_certificate_no is None:
+            raise HTTPException(status_code=422, detail="Enter your birth certificate number to book.")
+        patient.birth_certificate_no = data.birth_certificate_no
 
 
 def booking_slots() -> list[time]:
@@ -220,17 +262,18 @@ def get_availability(db: Session, doctor_id: int, on_date: date) -> dict:
 
 # ── Commands ──────────────────────────────────────────────────────────────────
 
-def create_appointment(db: Session, data: AppointmentCreate) -> Appointment:
+def create_appointment(db: Session, data: AppointmentCreate, actor_uid: str | None = None) -> Appointment:
     """Staff scheduling for an existing clinical patient record."""
-    _require_patient(db, data.patient_id)
-    _require_doctor(db, data.doctor_id)
+    patient = _require_patient(db, data.patient_id)
+    doctor = _require_doctor(db, data.doctor_id)
 
     _lock_doctor_schedule(db, data.doctor_id)
     if data.status in ACTIVE_STATUSES:
         _check_slot_free(db, data.doctor_id, data.appointment_date, data.appointment_time)
 
-    appointment = Appointment(**data.model_dump(), created_at=datetime.now())
+    appointment = Appointment(**data.model_dump(), created_at=datetime.now(), patient=patient, doctor=doctor)
     db.add(appointment)
+    appointment_event(db, appointment, kind="appointment_booked", verb="booked", actor_uid=actor_uid)
     _commit(db, appointment)
     return appointment
 
@@ -241,17 +284,21 @@ def book_appointment(
     data: PatientBookingRequest,
 ) -> Appointment:
     """
-    Self-booking by a patient-role account. The booking is owned by the
-    verified UID; a linked clinical record is attached when one exists. No
-    patient record is created.
+    Self-booking by a patient-role account with a patient file (see
+    require_patient_file). The booking is owned by the verified UID and the
+    account's file. A missing NID / birth certificate number is saved to the
+    file in the same transaction; if the booking fails, it is not saved.
     """
     _validate_patient_slot(data.appointment_date, data.appointment_time)
-    _require_doctor(db, data.doctor_id)
+    doctor = _require_doctor(db, data.doctor_id)
 
     # Lock order: owner, then doctor (staff paths only take the doctor lock).
     _lock_owner_schedule(db, user.firebase_uid)
     _lock_doctor_schedule(db, data.doctor_id)
-    _check_slot_free(db, data.doctor_id, data.appointment_date, data.appointment_time)
+    _check_slot_free(
+        db, data.doctor_id, data.appointment_date, data.appointment_time,
+        detail=SLOT_TAKEN_FOR_PATIENT,
+    )
 
     own_active = select(Appointment).where(
         owned_appointment_clause(user),
@@ -270,6 +317,8 @@ def book_appointment(
                 detail="You already have an appointment with this doctor on that day.",
             )
 
+    _fill_identity_document(db, user.patient_id, data)
+
     appointment = Appointment(
         patient_id=user.patient_id,
         doctor_id=data.doctor_id,
@@ -279,13 +328,16 @@ def book_appointment(
         reason=data.reason or None,
         firebase_uid=user.firebase_uid,
         created_at=datetime.now(),
+        doctor=doctor,
+        patient=db.get(Patient, user.patient_id),
     )
     db.add(appointment)
-    _commit(db, appointment)
+    appointment_event(db, appointment, kind="appointment_booked", verb="booked", actor_uid=user.firebase_uid)
+    _commit(db, appointment, slot_detail=SLOT_TAKEN_FOR_PATIENT)
     return appointment
 
 
-def cancel_by_patient(db: Session, appointment: Appointment) -> Appointment:
+def cancel_by_patient(db: Session, appointment: Appointment, actor_uid: str | None = None) -> Appointment:
     """Patients may cancel their own active appointments that have not started."""
     if appointment.status not in ACTIVE_STATUSES:
         raise HTTPException(
@@ -298,6 +350,7 @@ def cancel_by_patient(db: Session, appointment: Appointment) -> Appointment:
             detail="Past appointments cannot be cancelled online. Please contact reception.",
         )
     appointment.status = "cancelled"
+    appointment_event(db, appointment, kind="appointment_cancelled", verb="cancelled", actor_uid=actor_uid)
     _commit(db, appointment)
     return appointment
 
@@ -306,6 +359,7 @@ def update_appointment(
     db: Session,
     appointment: Appointment,
     data: AppointmentUpdate,
+    actor_uid: str | None = None,
 ) -> Appointment:
     changes = data.changes()
 
@@ -346,8 +400,22 @@ def update_appointment(
             exclude_appointment_id=appointment.appointment_id,
         )
 
+    old_status = appointment.status
     for field, value in changes.items():
         setattr(appointment, field, value)
+    # Keep the relationships in step with changed ids, for the notification text.
+    if "doctor_id" in changes:
+        appointment.doctor = db.get(Doctor, appointment.doctor_id)
+    if "patient_id" in changes:
+        appointment.patient = db.get(Patient, appointment.patient_id) if appointment.patient_id else None
+
+    verb = None
+    if new_status != old_status:
+        verb = "cancelled" if new_status == "cancelled" else f"marked {new_status.replace('_', ' ')}"
+    elif rescheduling:
+        verb = "rescheduled"
+    if verb:
+        appointment_event(db, appointment, kind="appointment_updated", verb=verb, actor_uid=actor_uid)
     _commit(db, appointment)
     return appointment
 
@@ -394,6 +462,7 @@ def delete_appointment(db: Session, appointment: Appointment) -> None:
             status_code=409,
             detail="Cannot delete an appointment linked to a medical record or bill.",
         )
+    stored_files = [a.storage_path for a in appointment.attachments]
     db.delete(appointment)
     try:
         db.commit()
@@ -403,3 +472,9 @@ def delete_appointment(db: Session, appointment: Appointment) -> None:
             status_code=status.HTTP_409_CONFLICT,
             detail="Cannot delete this appointment because related records exist.",
         ) from exc
+    # Attachment rows went with the appointment (ON DELETE CASCADE); remove the files too.
+    from app.services.storage import get_storage
+
+    storage = get_storage()
+    for path in stored_files:
+        storage.delete(path)

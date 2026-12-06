@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 from typing import Literal
 
 from pydantic import SecretStr, field_validator, model_validator
@@ -31,9 +32,20 @@ class Settings(BaseSettings):
     # Leave unset to disable online payment. Only TEST-mode keys are accepted.
     stripe_secret_key: str | None = None
     stripe_webhook_secret: str | None = None
-    stripe_currency: str = "usd"
+    stripe_currency: str = "bdt"
     # Where Stripe sends the browser back after checkout (the frontend origin).
     public_app_url: str = "http://localhost:5173"
+
+    # ── File storage (appointment attachments, profile pictures) ──────────────
+    # "local" writes to local_storage_dir (development and tests only: Vercel
+    # Functions have no persistent disk). "vercel_blob" uses a private Vercel
+    # Blob store; on Vercel the store connection supplies OIDC + BLOB_STORE_ID,
+    # elsewhere BLOB_READ_WRITE_TOKEN. Those are read by the SDK, never here.
+    storage_backend: Literal["local", "vercel_blob"] = "local"
+    local_storage_dir: Path = Path(__file__).resolve().parents[2] / ".uploads"
+    # Vercel's request body limit is 4.5 MB, so one file per request, at most 4 MB.
+    max_upload_bytes: int = 4 * 1024 * 1024
+    max_avatar_bytes: int = 2 * 1024 * 1024
 
     # ── Logging ───────────────────────────────────────────────────────────────
     # SQL echo logs statement parameters, which can include patient data.
@@ -107,6 +119,9 @@ class Settings(BaseSettings):
         if os.getenv("FIREBASE_AUTH_EMULATOR_HOST"):
             # In emulator mode the Admin SDK accepts unsigned, unexpiring tokens.
             problems.append("FIREBASE_AUTH_EMULATOR_HOST must not be set in production.")
+        if self.storage_backend != "vercel_blob":
+            # Local disk on Vercel is temporary: uploaded files would vanish.
+            problems.append("STORAGE_BACKEND must be vercel_blob in production.")
         if self.stripe_enabled:
             if not self.stripe_webhook_secret:
                 # Without it bills are only settled when a patient returns to the site.

@@ -9,6 +9,7 @@ from app.auth.ownership import owned_appointment_clause
 from app.models.appointment import Appointment
 from app.models.medical_record import MedicalRecord
 from app.models.user_profile import UserProfile
+from app.services.notification_service import medical_record_event
 from app.schemas.medical_record import (
     MedicalRecordCreate,
     MedicalRecordUpdate,
@@ -23,6 +24,7 @@ _APPOINTMENT_DETAILS = (
 def create_medical_record(
     db: Session,
     data: MedicalRecordCreate,
+    actor_uid: str | None = None,
 ) -> MedicalRecord:
     appointment = db.get(Appointment, data.appointment_id)
 
@@ -59,6 +61,7 @@ def create_medical_record(
     )
 
     db.add(record)
+    medical_record_event(db, appointment, actor_uid=actor_uid)
 
     try:
         db.commit()

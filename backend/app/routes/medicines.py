@@ -22,10 +22,10 @@ router = APIRouter(prefix="/medicines", tags=["Medicines"])
 @router.post("/", response_model=MedicineResponse, status_code=status.HTTP_201_CREATED)
 def create_medicine_endpoint(
     data: MedicineCreate,
-    _: Annotated[UserProfile, Depends(require_permission("medicines:write"))],
+    current_user: Annotated[UserProfile, Depends(require_permission("medicines:write"))],
     db: Session = Depends(get_db),
 ):
-    return create_medicine(db, data)
+    return create_medicine(db, data, actor_uid=current_user.firebase_uid)
 
 
 @router.get("/", response_model=list[MedicineResponse])
@@ -54,13 +54,13 @@ def retrieve_medicine(
 def edit_medicine(
     medicine_id: IdPath,
     data: MedicineUpdate,
-    _: Annotated[UserProfile, Depends(require_permission("medicines:write"))],
+    current_user: Annotated[UserProfile, Depends(require_permission("medicines:write"))],
     db: Session = Depends(get_db),
 ):
     medicine = get_medicine(db, medicine_id)
     if medicine is None:
         raise HTTPException(status_code=404, detail="Medicine not found.")
-    return update_medicine(db, medicine, data)
+    return update_medicine(db, medicine, data, actor_uid=current_user.firebase_uid)
 
 
 @router.delete("/{medicine_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -64,8 +64,24 @@ def test_production_settings_reject_unsafe_values():
         Settings(_env_file=None, app_env="production", database_url="postgresql://x/y",
                  allowed_origins="https://meditrack.example", db_echo=True)
     ok = Settings(_env_file=None, app_env="production", database_url="postgresql://x/y",
-                  allowed_origins="https://meditrack.example", db_echo=False)
+                  allowed_origins="https://meditrack.example", db_echo=False, storage_backend="vercel_blob")
     assert ok.cors_origins == ["https://meditrack.example"]
+
+
+def test_production_requires_blob_storage():
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    base = dict(_env_file=None, app_env="production", database_url="postgresql://x/y",
+                allowed_origins="https://meditrack.example")
+    with pytest.raises(ValidationError, match="STORAGE_BACKEND must be vercel_blob"):
+        Settings(**base)
+    with pytest.raises(ValidationError, match="STORAGE_BACKEND must be vercel_blob"):
+        Settings(**base, storage_backend="local")
+    assert Settings(**base, storage_backend="vercel_blob").storage_backend == "vercel_blob"
+    # Local disk stays the default for development and tests.
+    assert Settings(_env_file=None, database_url="postgresql://x/y").storage_backend == "local"
 
 
 def test_production_refuses_auth_emulator(monkeypatch):
@@ -87,7 +103,8 @@ def test_production_stripe_needs_webhook_secret_and_https_return_url():
     from app.core.config import Settings
 
     base = dict(_env_file=None, app_env="production", database_url="postgresql://x/y",
-                allowed_origins="https://meditrack.example", stripe_secret_key="sk_test_abc")
+                allowed_origins="https://meditrack.example", stripe_secret_key="sk_test_abc",
+                storage_backend="vercel_blob")
     with pytest.raises(ValidationError, match="STRIPE_WEBHOOK_SECRET"):
         Settings(**base, public_app_url="https://meditrack.example")
     with pytest.raises(ValidationError, match="PUBLIC_APP_URL"):

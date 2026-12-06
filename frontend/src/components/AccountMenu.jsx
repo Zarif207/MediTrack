@@ -3,10 +3,10 @@ import { Link, useNavigate } from 'react-router'
 import { RiArrowDownSLine, RiLogoutBoxRLine, RiUser3Line } from 'react-icons/ri'
 import { useAuth } from '../context/useAuth'
 import { ROLE_LABELS } from '../config/navigation'
-import { initials } from '../utils/format'
+import Avatar from './ui/Avatar'
 
 export default function AccountMenu() {
-  const { user, profile, signOut } = useAuth()
+  const { user, profile, signOut, avatarUrl } = useAuth()
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const navigate = useNavigate()
@@ -42,9 +42,7 @@ export default function AccountMenu() {
         aria-expanded={open}
         className="flex items-center gap-2 rounded-md py-1 pl-1 pr-1.5 hover:bg-ink-100"
       >
-        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-ink-800 text-[11px] font-semibold text-white">
-          {initials(name)}
-        </span>
+        <Avatar src={avatarUrl} name={name} />
         <span className="hidden max-w-[10rem] truncate text-[13px] font-medium text-ink-800 sm:block">{name}</span>
         <RiArrowDownSLine aria-hidden size={16} className="text-ink-400" />
       </button>
