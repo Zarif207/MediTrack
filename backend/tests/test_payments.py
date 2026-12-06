@@ -66,7 +66,7 @@ def stripe_on(monkeypatch):
     FakeStripeClient.created, FakeStripeClient.expired, FakeStripeClient.sessions_by_id = [], [], {}
     monkeypatch.setattr(settings, "stripe_secret_key", "sk_test_fake")
     monkeypatch.setattr(settings, "stripe_webhook_secret", WHSEC)
-    monkeypatch.setattr(settings, "stripe_currency", "usd")
+    monkeypatch.setattr(settings, "stripe_currency", "bdt")
     monkeypatch.setattr(settings, "public_app_url", "http://localhost:5173")
     monkeypatch.setattr(stripe, "StripeClient", FakeStripeClient)
     return FakeStripeClient
@@ -79,7 +79,7 @@ def signed(payload: dict, secret: str = WHSEC, ts: int | None = None):
     return body, {"Stripe-Signature": f"t={ts},v1={sig}", "Content-Type": "application/json"}
 
 
-def event(etype, session_id, *, event_id=None, payment_status="paid", amount=10000, currency="usd", status="complete"):
+def event(etype, session_id, *, event_id=None, payment_status="paid", amount=10000, currency="bdt", status="complete"):
     return {
         "id": event_id or f"evt_{etype}_{session_id}",
         "object": "event", "type": etype, "api_version": stripe.api_version,
@@ -179,7 +179,7 @@ def test_patient_checkout_uses_server_amount_and_test_urls(client, db, world, st
     params = stripe_on.created[0]["params"]
     assert params["mode"] == "payment"
     assert params["line_items"][0]["price_data"] == {
-        "currency": "usd", "unit_amount": 10000,
+        "currency": "bdt", "unit_amount": 10000,
         "product_data": {"name": f"MediTrack bill #{world.ids['bill_a']}",
                          "description": f"Appointment #{world.ids['appt_a']}"},
     }

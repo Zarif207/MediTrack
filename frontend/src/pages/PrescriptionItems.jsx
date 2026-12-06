@@ -15,14 +15,15 @@ import FormModal from '../components/ui/FormModal'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import { FieldGrid, Input, Select } from '../components/ui/Field'
 import { EmptyState } from '../components/ui/States'
+import MedicineRows from '../components/prescriptions/MedicineRows'
 import { formatDate, plural } from '../utils/format'
+import { emptyLine, hasLineErrors, keepLineErrors, lineServerErrors, linesPayload, validateLines } from '../utils/medicineLines'
 
-const EMPTY = { prescription_id: '', medicine_id: '', dosage: '', frequency: '', duration: '', quantity: '' }
+// Editing one existing item; new items are added through the multi-medicine form.
+const EMPTY = { dosage: '', frequency: '', duration: '', quantity: '' }
 
-function validate(v, isNew) {
+function validate(v) {
   const e = {}
-  if (isNew && !v.prescription_id) e.prescription_id = 'Choose a prescription.'
-  if (isNew && !v.medicine_id) e.medicine_id = 'Choose a medicine.'
   for (const k of ['dosage', 'frequency', 'duration']) if (!v[k].trim()) e[k] = 'Required.'
   if (!/^\d+$/.test(String(v.quantity)) || Number(v.quantity) < 1 || Number(v.quantity) > 10000) e.quantity = 'Enter a whole number from 1 to 10,000.'
   return e
@@ -48,6 +49,21 @@ export default function PrescriptionItems() {
   const [formError, setFormError] = useState(null)
   const form = useForm(EMPTY)
 
+  // "Add medicines": one prescription, several lines.
+  const [adding, setAdding] = useState(false)
+  const [bulkRx, setBulkRx] = useState('')
+  const [rxError, setRxError] = useState(null)
+  const [lines, setLines] = useState([])
+  const [lineErrors, setLineErrors] = useState({}) // by line key
+  const takenOnRx = useMemo(
+    () => items.filter((i) => String(i.prescription_id) === bulkRx).map((i) => i.medicine_id),
+    [items, bulkRx],
+  )
+  const sortedPrescriptions = useMemo(
+    () => [...prescriptions].sort((a, b) => b.prescription_date.localeCompare(a.prescription_date)),
+    [prescriptions],
+  )
+
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
     return items.filter((i) => !q || [i.medicine_name, rxById[i.prescription_id]?.patient_name, String(i.prescription_id)]
@@ -56,13 +72,54 @@ export default function PrescriptionItems() {
 
   function openForm(i) {
     setFormError(null)
-    form.reset(i === 'new' ? EMPTY : Object.fromEntries(Object.keys(EMPTY).map((k) => [k, String(i[k] ?? '')])))
+    form.reset(Object.fromEntries(Object.keys(EMPTY).map((k) => [k, String(i[k] ?? '')])))
     setEditing(i)
   }
 
+  function openAdd() {
+    setFormError(null)
+    setRxError(null)
+    setBulkRx('')
+    setLines([emptyLine()])
+    setLineErrors({})
+    setAdding(true)
+  }
+
+  function changeLines(next) {
+    setLineErrors((errs) => keepLineErrors(errs, lines, next))
+    setLines(next)
+  }
+
+  async function saveBulk() {
+    const errs = validateLines(lines)
+    const taken = new Set(takenOnRx.map(String))
+    lines.forEach((l, i) => { if (taken.has(String(l.medicine_id))) errs[i].medicine_id = 'Already on this prescription.' })
+    const rxErr = bulkRx ? null : 'Choose a prescription.'
+    setRxError(rxErr)
+    setLineErrors(Object.fromEntries(lines.map((l, i) => [l.key, errs[i]])))
+    if (rxErr || hasLineErrors(errs)) return
+    setBusy(true)
+    setFormError(null)
+    try {
+      const created = await prescriptionItemsApi.bulkCreate({ prescription_id: Number(bulkRx), items: linesPayload(lines) })
+      notify(`${plural(created.length, 'medicine')} added to prescription #${bulkRx}.`)
+      setAdding(false)
+      reload()
+    } catch (err) {
+      // 422: per-line messages; 404/409: the server names the medicines involved.
+      const { lineErrors: perLine, other } = lineServerErrors(err, lines.length)
+      setLineErrors(Object.fromEntries(lines.map((l, i) => [l.key, perLine[i]])))
+      if (other.prescription_id) setRxError(other.prescription_id)
+      const rest = Object.entries(other).filter(([k]) => k !== 'prescription_id').map(([, m]) => m)
+      setFormError(rest.length ? rest.join(' ')
+        : hasLineErrors(perLine) || other.prescription_id ? 'Check the highlighted fields.' : err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function save() {
-    const isNew = editing === 'new'
-    const errs = validate(form.values, isNew)
+    const errs = validate(form.values)
     form.setErrors(errs)
     if (Object.keys(errs).length) return
     const v = form.values
@@ -70,12 +127,12 @@ export default function PrescriptionItems() {
     setBusy(true)
     setFormError(null)
     try {
-      if (isNew) { await prescriptionItemsApi.create({ ...common, prescription_id: Number(v.prescription_id), medicine_id: Number(v.medicine_id) }); notify('Medicine added to prescription.') }
-      else { await prescriptionItemsApi.update(editing.prescription_item_id, common); notify('Prescription item updated.') }
+      await prescriptionItemsApi.update(editing.prescription_item_id, common)
+      notify('Prescription item updated.')
       setEditing(null)
       reload()
     } catch (err) {
-      setFormError(err.status === 409 ? 'This medicine is already on that prescription.' : form.applyServerErrors(err))
+      setFormError(form.applyServerErrors(err))
     } finally {
       setBusy(false)
     }
@@ -99,7 +156,7 @@ export default function PrescriptionItems() {
   return (
     <>
       <PageHeader title="Prescription items" description="Each medicine on a prescription, with dosage and quantity."
-        actions={canWrite && <Button icon={RiAddLine} onClick={() => openForm('new')}>Add medicine to prescription</Button>} />
+        actions={canWrite && <Button icon={RiAddLine} onClick={openAdd}>Add medicines</Button>} />
       <Panel>
         <Toolbar count={!loading && !error ? plural(rows.length, 'item') : undefined}>
           <SearchInput value={search} onChange={setSearch} placeholder="Medicine, patient or Rx #" className="sm:w-80" />
@@ -130,22 +187,23 @@ export default function PrescriptionItems() {
         />
       </Panel>
 
-      <FormModal open={!!editing} onClose={() => setEditing(null)} title={editing === 'new' ? 'Add medicine to prescription' : `Edit ${editing?.medicine_name ?? 'item'}`}
-        onSubmit={save} busy={busy} error={formError} submitLabel={editing === 'new' ? 'Add' : 'Save changes'}>
-        {editing === 'new' && (
-          <FieldGrid>
-            <Select label="Prescription" required {...form.bind('prescription_id')}>
-              <option value="">Select…</option>
-              {[...prescriptions].sort((a, b) => b.prescription_date.localeCompare(a.prescription_date)).map((p) => (
-                <option key={p.prescription_id} value={p.prescription_id}>#{p.prescription_id} · {p.patient_name ?? 'Unknown'} · {formatDate(p.prescription_date)}</option>
-              ))}
-            </Select>
-            <Select label="Medicine" required {...form.bind('medicine_id')}>
-              <option value="">Select…</option>
-              {medicines.map((m) => <option key={m.medicine_id} value={m.medicine_id}>{m.medicine_name} {m.strength} · {m.dosage_form}</option>)}
-            </Select>
-          </FieldGrid>
-        )}
+      <FormModal open={adding} onClose={() => setAdding(false)} title="Add medicines to a prescription"
+        description="All medicines are saved together, or none are."
+        onSubmit={saveBulk} busy={busy} error={formError}
+        submitLabel={lines.length > 1 ? `Add ${lines.length} medicines` : 'Add medicine'}>
+        <Select label="Prescription" required name="prescription_id" value={bulkRx} error={rxError}
+          onChange={(e) => { setBulkRx(e.target.value); setRxError(null) }}>
+          <option value="">Select…</option>
+          {sortedPrescriptions.map((p) => (
+            <option key={p.prescription_id} value={p.prescription_id}>#{p.prescription_id} · {p.patient_name ?? 'Unknown'} · {formatDate(p.prescription_date)}</option>
+          ))}
+        </Select>
+        <MedicineRows lines={lines} onChange={changeLines} errors={lines.map((l) => lineErrors[l.key])}
+          medicines={medicines} takenIds={takenOnRx} />
+      </FormModal>
+
+      <FormModal open={!!editing} onClose={() => setEditing(null)} title={`Edit ${editing?.medicine_name ?? 'item'}`}
+        onSubmit={save} busy={busy} error={formError} submitLabel="Save changes">
         <FieldGrid>
           <Input label="Dosage" required maxLength={50} placeholder="e.g. 1 tablet" {...form.bind('dosage')} />
           <Input label="Frequency" required maxLength={100} placeholder="e.g. Twice daily after meals" {...form.bind('frequency')} />

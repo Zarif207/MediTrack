@@ -47,6 +47,8 @@ emulator-data/
 *.sqlite
 *.sqlite3
 backups/
+# Locally stored uploads (patient files, profile pictures)
+.uploads/
 
 # ── Python ────────────────────────────────────────────────────────────────────
 __pycache__/

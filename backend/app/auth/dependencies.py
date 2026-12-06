@@ -109,6 +109,9 @@ async def get_current_user(
             email=token_email,
         )
         db.add(profile)
+        from app.services.notification_service import signup_event
+
+        signup_event(db, profile)
         db.commit()
         db.refresh(profile)
         return profile
@@ -199,6 +202,25 @@ def require_patient():
     async def _check(user: CurrentUser) -> UserProfile:
         if user.role != "patient":
             raise _forbidden("This action is only available to patients.")
+        return user
+
+    return _check
+
+
+def require_patient_file():
+    """
+    Dependency: a patient-role user whose account has a patient file. Patients
+    create the file themselves (POST /patients/me) before they can book.
+    """
+
+    async def _check(user: CurrentUser) -> UserProfile:
+        if user.role != "patient":
+            raise _forbidden("This action is only available to patients.")
+        if user.patient_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Complete your patient profile before booking.",
+            )
         return user
 
     return _check

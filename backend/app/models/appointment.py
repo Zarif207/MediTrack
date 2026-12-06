@@ -86,6 +86,12 @@ class Appointment(Base):
     patient: Mapped["Patient | None"] = relationship(back_populates="appointments")
     doctor: Mapped["Doctor"] = relationship(back_populates="appointments")
     booker: Mapped["UserProfile | None"] = relationship(foreign_keys=[firebase_uid])
+    # Rows go with the appointment (ON DELETE CASCADE); stored files are removed
+    # by appointment_service.delete_appointment.
+    attachments: Mapped[list["AppointmentAttachment"]] = relationship(
+        back_populates="appointment", cascade="all, delete-orphan", passive_deletes=True,
+        order_by="AppointmentAttachment.attachment_id",
+    )
     medical_record: Mapped["MedicalRecord | None"] = relationship(
         back_populates="appointment", uselist=False
     )

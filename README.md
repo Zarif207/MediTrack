@@ -28,8 +28,7 @@ MediTrack/
 │   └── src/services/api.js the only API client; src/config/ role-aware routes and navigation
 ├── e2e/                    headless-Chrome end-to-end tests (Firebase Auth Emulator)
 ├── .github/workflows/ci.yml
-├── backend/vercel.json, frontend/vercel.json   Vercel project configuration
-└── render.yaml             alternative Render blueprint
+└── backend/vercel.json, frontend/vercel.json   Vercel project configuration
 ```
 
 ## Prerequisites
@@ -62,9 +61,13 @@ uvicorn app.main:app --reload # http://127.0.0.1:8000, interactive docs at /docs
 | `ALLOWED_ORIGINS` | Comma-separated CORS origins (the frontend URL). |
 | `STRIPE_SECRET_KEY` | Optional; enables online payment. Must be `sk_test_…`/`rk_test_…`: live keys are refused. |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_…` signing secret for the webhook endpoint. |
-| `STRIPE_CURRENCY` | ISO code, default `usd`. Keep in step with `VITE_CURRENCY`. |
+| `STRIPE_CURRENCY` | ISO code, default `bdt`. Keep in step with `VITE_CURRENCY`. |
 | `PUBLIC_APP_URL` | Frontend origin that Stripe returns the browser to. |
 | `DB_ECHO` | SQL logging including parameters (patient data). Default `false`; refused in production. |
+| `STORAGE_BACKEND` | `local` (default; files under `backend/.uploads/`, git-ignored) or `vercel_blob`. Production refuses to start unless it is `vercel_blob`. |
+| `LOCAL_STORAGE_DIR` | Optional folder for the `local` backend. |
+| `BLOB_READ_WRITE_TOKEN` | Only for `vercel_blob` outside Vercel (on Vercel the connected store provides access). Never commit it. |
+| `MAX_UPLOAD_BYTES` / `MAX_AVATAR_BYTES` | Upload limits; defaults 4 MB per appointment file and 2 MB per profile picture. |
 
 ### Frontend
 
@@ -79,7 +82,7 @@ npm run dev            # http://localhost:5173, proxies /api → 127.0.0.1:8000
 |---|---|
 | `VITE_FIREBASE_*` | Firebase Console → Project settings → Your apps → Web app. |
 | `VITE_API_BASE_URL` | Backend origin in production; defaults to `/api` (the dev proxy). |
-| `VITE_CURRENCY` | Display currency, default `USD`. |
+| `VITE_CURRENCY` | Display currency, default `BDT`. |
 
 Never put service-account keys, database URLs or Stripe secrets in a `VITE_*` variable: Vite ships
 them to every browser.
@@ -95,6 +98,34 @@ python create_admin.py <firebase_uid> "Display Name" admin@example.com
 
 Assign every other role in the app under **Users & roles**. Doctor accounts must also be linked to
 their doctor record there; until then they see no appointments or clinical data.
+
+### Patient onboarding
+
+1. A new account signs up and shows *Awaiting access*; admins get a notification.
+2. An admin chooses **Approve as patient** under **Users & roles** (role `patient`).
+3. The patient opens **My profile** (`/patient/profile`) and completes it once: name, date of birth,
+   gender, phone, blood group, and an NID (18 and over) or birth certificate number (under 18). This creates
+   the patient's own file (`POST /patients/me`); booking is refused with `409` until it exists.
+   Blood group and identity numbers cannot be changed by the patient once saved (reception can).
+4. Booking asks for the NID / birth certificate number only if the file still lacks it, and saves it with
+   the booking in one transaction. If someone takes the same slot first, the patient sees a clear message
+   and the free times refresh.
+
+Walk-in patients whose file reception created stay separate from any online account; MediTrack never
+matches accounts to files by email or name.
+
+### Files, profile pictures and notifications
+
+- Patients can attach up to 5 files to an appointment (PDF, JPEG, PNG or WebP, 4 MB each) when booking or
+  later from **My appointments**. Admins and the appointment's doctor can open them.
+- Every account can upload a profile picture (JPEG, PNG or WebP, 2 MB).
+- Types are checked by file content (magic bytes), not by name or browser type. Files get random
+  server-generated names and are only served through authenticated API endpoints with
+  `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store`. In production they live in a
+  **private** Vercel Blob store.
+- In-app notifications (bell, sidebar badges, Overview panel) are created with the event they describe.
+  The app polls `GET /notifications/unread-counts` every 30 seconds while the tab is visible, and on focus.
+  Opening a page marks that section's notifications read. There is no email or push delivery.
 
 ## Database and migrations
 
@@ -136,7 +167,8 @@ have no permissions.
 - Identity comes only from the verified Firebase ID token (`verify_id_token(check_revoked=True)`); the role
   and patient/doctor links come from PostgreSQL on every request. Nothing in a request body can set them.
 - Patients get `404` (not `403`) for other people's records, so IDs cannot be probed.
-- Accounts are never linked to patient files automatically (for example by email). Only an admin links them.
+- Accounts are never linked to existing patient files by email or name. A patient account gets a file only
+  by completing its own profile, and each file belongs to at most one account.
 - Errors are always `{"detail": …}`; database and internal errors are logged server-side without SQL
   parameters and never echoed to the client.
 
@@ -235,10 +267,11 @@ Production, and point each environment at its own database.
 | api | `PUBLIC_APP_URL` | same frontend URL (Stripe returns the browser there) |
 | api | `STRIPE_SECRET_KEY` | `sk_test_…` (Sensitive; live keys are refused) |
 | api | `STRIPE_WEBHOOK_SECRET` | `whsec_…` of that environment's webhook endpoint (Sensitive) |
-| api | `STRIPE_CURRENCY` | `usd` |
+| api | `STRIPE_CURRENCY` | `bdt` |
+| api | `STORAGE_BACKEND` | `vercel_blob` (required in production), with a **private** Blob store connected to the project |
 | web | `VITE_API_BASE_URL` | the API URL of the same environment, e.g. `https://meditrack-api.vercel.app` |
 | web | `VITE_FIREBASE_API_KEY`, `…_AUTH_DOMAIN`, `…_PROJECT_ID`, `…_STORAGE_BUCKET`, `…_MESSAGING_SENDER_ID`, `…_APP_ID` | Firebase web config (public) |
-| web | `VITE_CURRENCY` | `USD` |
+| web | `VITE_CURRENCY` | `BDT` |
 
 `VITE_*` values are baked in at build time, so redeploy the frontend after changing them. Changes to API
 variables also need a redeploy.
@@ -280,9 +313,6 @@ git-ignored because they contain patient data.
 | Bills stay pending after paying | Webhook URL/secret mismatch; Stripe → Webhooks → delivery attempts |
 | `/health` returns 503 | Wrong `DATABASE_URL`, or the database is suspended/unreachable |
 
-`render.yaml` remains as an alternative single-dashboard setup on Render (long-running server instead of
-functions).
-
 ## Secrets and credential rotation
 
 Real `.env` files, service-account JSON, keys, database dumps and logs are git-ignored. Only
@@ -301,6 +331,9 @@ Removing a file from Git does not remove it from history. Rotation is the fix.
 - No per-doctor working hours; one clinic-wide booking window (30-minute slots, 09:00–17:00, up to 180 days ahead).
 - No API rate limiting (Firebase throttles sign-in).
 - Timestamps use the server's local clock (no time-zone handling); on Vercel that is UTC.
+- Notifications are polled (30 s), not pushed, and are in-app only.
+- If a walk-in patient later signs up online and completes a profile, a second file is created; staff merge
+  duplicates by hand. Setting a patient account back to `user` and approving it again also leads to a new file.
 - Stripe refunds are done in the Stripe Dashboard; MediTrack does not process refund webhooks.
 - `npm audit` reports `@grpc/grpc-js` via Firebase's Firestore package. The app imports only
   `firebase/app` and `firebase/auth`, so it is not in the browser bundle. No compatible fix exists yet.

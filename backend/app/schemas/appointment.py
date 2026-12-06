@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.common import PositiveId, RequestModel, UpdateModel
+from app.schemas.patient import NID, BirthCertificate
 
 
 AppointmentStatus = Literal[
@@ -41,12 +42,18 @@ class PatientBookingRequest(RequestModel):
     """
     Self-booking by a patient-role account. The owner is always the verified
     Firebase UID; any patient_id / firebase_uid in the body is ignored.
+
+    nid / birth_certificate_no are needed only while the patient's file lacks
+    the document their age requires; they are then saved to the file together
+    with the booking. Otherwise they are ignored.
     """
 
     doctor_id: PositiveId
     appointment_date: date
     appointment_time: time
     reason: str | None = Field(default=None, max_length=1000)
+    nid: NID = None
+    birth_certificate_no: BirthCertificate = None
 
 
 class AppointmentResponse(BaseModel):

@@ -1,4 +1,6 @@
-const CURRENCY = import.meta.env.VITE_CURRENCY ?? 'USD'
+const CURRENCY = import.meta.env.VITE_CURRENCY ?? 'BDT'
+// narrowSymbol shows ৳ instead of the ISO code "BDT".
+const currencyFormat = new Intl.NumberFormat('en-BD', { style: 'currency', currency: CURRENCY, currencyDisplay: 'narrowSymbol' })
 
 /** Parse "YYYY-MM-DD" as a local calendar date (not UTC midnight). */
 function toDate(val) {
@@ -42,7 +44,7 @@ export function formatCurrency(val) {
   if (val === null || val === undefined || val === '') return '—'
   const n = typeof val === 'string' ? Number.parseFloat(val) : val
   if (Number.isNaN(n)) return String(val)
-  return n.toLocaleString(undefined, { style: 'currency', currency: CURRENCY })
+  return currencyFormat.format(n)
 }
 
 export function truncate(str, len = 60) {

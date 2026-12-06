@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { RiCalendarCheckLine, RiCalendarScheduleLine } from 'react-icons/ri'
+import { RiAttachment2, RiCalendarCheckLine, RiCalendarScheduleLine } from 'react-icons/ri'
 import { appointmentsApi, doctorsApi } from '../../services/api'
 import { optional, useAsync } from '../../hooks/useAsync'
 import { useToast } from '../../components/ui/useToast'
@@ -10,14 +10,15 @@ import StatusBadge from '../../components/ui/StatusBadge'
 import ConfirmDialog from '../../components/ui/ConfirmDialog'
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States'
 import { doctorName, formatDate, formatTime, isUpcoming } from '../../utils/format'
+import AttachmentList from '../../components/attachments/AttachmentList'
 
 const ACTIVE = ['scheduled', 'confirmed']
 
-export function AppointmentRow({ appt, doctor, action }) {
+export function AppointmentRow({ appt, doctor, action, children }) {
   const [y, m, d] = appt.appointment_date.split('-').map(Number)
   const day = new Date(y, m - 1, d)
   return (
-    <li className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:px-5">
+    <li className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:px-5">
       <div className="flex w-14 shrink-0 flex-col items-center rounded-md border border-ink-100 py-1.5 text-center">
         <span className="text-[10.5px] font-medium uppercase tracking-wide text-ink-500">
           {day.toLocaleDateString(undefined, { month: 'short' })}
@@ -38,6 +39,7 @@ export function AppointmentRow({ appt, doctor, action }) {
         <StatusBadge value={appt.status} />
         {action}
       </div>
+      {children && <div className="sm:basis-full sm:pl-[4.25rem]">{children}</div>}
     </li>
   )
 }
@@ -50,6 +52,17 @@ export default function MyAppointments() {
   const [cancelTarget, setCancelTarget] = useState(null)
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState(null)
+  const [openFiles, setOpenFiles] = useState(() => new Set())
+  const toggleFiles = (id) => setOpenFiles((s) => {
+    const next = new Set(s)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
+  })
+  const filesButton = (a) => (
+    <Button size="sm" variant="ghost" icon={RiAttachment2} aria-expanded={openFiles.has(a.appointment_id)}
+      onClick={() => toggleFiles(a.appointment_id)}>Files</Button>
+  )
 
   const doctorById = useMemo(() => Object.fromEntries(doctors.map((d) => [d.doctor_id, d])), [doctors])
   const sorted = [...appointments].sort((a, b) =>
@@ -88,7 +101,12 @@ export default function MyAppointments() {
               <ul className="divide-y divide-ink-100">
                 {upcoming.map((a) => (
                   <AppointmentRow key={a.appointment_id} appt={a} doctor={doctorById[a.doctor_id]}
-                    action={<Button size="sm" variant="secondary" onClick={() => { setCancelError(null); setCancelTarget(a) }}>Cancel</Button>} />
+                    action={<>
+                      {filesButton(a)}
+                      <Button size="sm" variant="secondary" onClick={() => { setCancelError(null); setCancelTarget(a) }}>Cancel</Button>
+                    </>}>
+                    {openFiles.has(a.appointment_id) && <AttachmentList appointmentId={a.appointment_id} canRemove />}
+                  </AppointmentRow>
                 ))}
               </ul>
             ) : (
@@ -100,7 +118,11 @@ export default function MyAppointments() {
           {past.length > 0 && (
             <Panel title="Past and cancelled">
               <ul className="divide-y divide-ink-100">
-                {past.map((a) => <AppointmentRow key={a.appointment_id} appt={a} doctor={doctorById[a.doctor_id]} />)}
+                {past.map((a) => (
+                  <AppointmentRow key={a.appointment_id} appt={a} doctor={doctorById[a.doctor_id]} action={filesButton(a)}>
+                    {openFiles.has(a.appointment_id) && <AttachmentList appointmentId={a.appointment_id} />}
+                  </AppointmentRow>
+                ))}
               </ul>
             </Panel>
           )}

@@ -29,3 +29,4 @@ class MedicalRecordResponse(BaseModel):
     record_date: datetime
     patient_id: int | None = None
     patient_name: str | None = None
+    patient_blood_group: str | None = None

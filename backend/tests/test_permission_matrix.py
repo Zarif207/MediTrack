@@ -20,6 +20,7 @@ READ = {
     "/prescription-items/": {"admin", "doctor", "pharmacist", "patient_a"},
     "/bills/":              {"admin", "receptionist", "accountant", "patient_a"},
     "/auth/users":          {"admin"},
+    "/patients/me":         {"patient_a"},
     "/departments/":        set(ROLES),
     "/doctors/":            set(ROLES),
 }
@@ -30,10 +31,12 @@ CREATE = {
     "/doctors/":            {"admin"},
     "/appointments/":       {"admin", "receptionist"},
     "/appointments/book":   {"patient_a"},
+    "/patients/me":         {"patient_a"},
     "/medical-records/":    {"admin", "doctor"},
     "/medicines/":          {"admin", "pharmacist"},
     "/prescriptions/":      {"admin", "doctor"},
     "/prescription-items/": {"admin", "doctor"},
+    "/prescription-items/bulk": {"admin", "doctor"},
     "/bills/":              {"admin", "receptionist", "accountant"},
 }
 

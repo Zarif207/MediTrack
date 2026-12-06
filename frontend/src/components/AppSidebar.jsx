@@ -3,8 +3,12 @@ import { RiHomeLine } from 'react-icons/ri'
 import { useAuth } from '../context/useAuth'
 import { visibleSections } from '../config/navigation'
 import Brand from './Brand'
+import Avatar from './ui/Avatar'
+import { ROLE_LABELS } from '../config/navigation'
+import { sectionCount, useNotifications } from '../context/useNotifications'
+import CountBadge from './notifications/CountBadge'
 
-function NavItem({ to, label, icon: Icon, end, onNavigate }) {
+function NavItem({ to, label, icon: Icon, end, onNavigate, unread }) {
   return (
     <NavLink
       to={to}
@@ -22,6 +26,7 @@ function NavItem({ to, label, icon: Icon, end, onNavigate }) {
         <>
           <Icon aria-hidden size={17} className={isActive ? 'text-pine-600' : 'text-ink-400 group-hover:text-ink-600'} />
           <span className="truncate">{label}</span>
+          <CountBadge count={unread} className="ml-auto" />
         </>
       )}
     </NavLink>
@@ -30,7 +35,9 @@ function NavItem({ to, label, icon: Icon, end, onNavigate }) {
 
 export default function AppSidebar({ onNavigate }) {
   const auth = useAuth()
+  const { counts } = useNotifications()
   const sections = visibleSections(auth)
+  const name = auth.profile?.display_name || auth.user?.email?.split('@')[0] || 'Account'
 
   return (
     <div className="flex h-full flex-col">
@@ -56,13 +63,21 @@ export default function AppSidebar({ onNavigate }) {
             <ul className="space-y-px">
               {section.items.map((item) => (
                 <li key={`${section.label}-${item.to}`}>
-                  <NavItem {...item} onNavigate={onNavigate} />
+                  <NavItem {...item} onNavigate={onNavigate} unread={sectionCount(counts, item.to)} />
                 </li>
               ))}
             </ul>
           </div>
         ))}
       </nav>
+      <Link to="/profile" onClick={onNavigate}
+        className="flex shrink-0 items-center gap-2.5 border-t border-ink-100 px-4 py-3 hover:bg-ink-50">
+        <Avatar src={auth.avatarUrl} name={name} size="md" />
+        <span className="min-w-0">
+          <span className="block truncate text-[13px] font-medium text-ink-900">{name}</span>
+          <span className="block truncate text-xs text-ink-500">{ROLE_LABELS[auth.role] ?? auth.role}</span>
+        </span>
+      </Link>
     </div>
   )
 }

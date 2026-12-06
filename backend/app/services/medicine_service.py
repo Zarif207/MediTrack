@@ -6,11 +6,13 @@ from sqlalchemy.orm import Session
 from app.models.medicine import Medicine
 from app.models.prescription_item import PrescriptionItem
 from app.schemas.medicine import MedicineCreate, MedicineUpdate
+from app.services.notification_service import low_stock_event
 
 
-def create_medicine(db: Session, data: MedicineCreate) -> Medicine:
+def create_medicine(db: Session, data: MedicineCreate, actor_uid: str | None = None) -> Medicine:
     medicine = Medicine(**data.model_dump())
     db.add(medicine)
+    low_stock_event(db, medicine, actor_uid=actor_uid)
 
     try:
         db.commit()
@@ -42,13 +44,14 @@ def get_medicine(db: Session, medicine_id: int) -> Medicine | None:
 
 
 def update_medicine(
-    db: Session, medicine: Medicine, data: MedicineUpdate
+    db: Session, medicine: Medicine, data: MedicineUpdate, actor_uid: str | None = None
 ) -> Medicine:
     changes = data.changes()
 
-
     for field, value in changes.items():
         setattr(medicine, field, value)
+    if "stock_quantity" in changes:
+        low_stock_event(db, medicine, actor_uid=actor_uid)
 
     try:
         db.commit()

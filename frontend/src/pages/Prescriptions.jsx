@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { RiAddLine, RiCapsuleLine, RiDeleteBinLine, RiPencilLine } from 'react-icons/ri'
-import { medicalRecordsApi, prescriptionItemsApi, prescriptionsApi } from '../services/api'
+import { medicalRecordsApi, medicinesApi, prescriptionItemsApi, prescriptionsApi } from '../services/api'
 import { optional, useAsync } from '../hooks/useAsync'
 import { useForm } from '../hooks/useForm'
 import { useAuth } from '../context/useAuth'
@@ -16,7 +16,9 @@ import Modal from '../components/ui/Modal'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import { Select, Textarea } from '../components/ui/Field'
 import { EmptyState } from '../components/ui/States'
+import MedicineRows from '../components/prescriptions/MedicineRows'
 import { formatDate, plural, truncate } from '../utils/format'
+import { hasLineErrors, keepLineErrors, lineServerErrors, linesPayload, validateLines } from '../utils/medicineLines'
 
 const EMPTY = { record_id: '', instructions: '' }
 
@@ -29,8 +31,9 @@ export default function Prescriptions() {
     prescriptionsApi.listAll(),
     optional(prescriptionItemsApi.listAll()),
     can('medical_records:read') ? optional(medicalRecordsApi.listAll()) : [],
+    can('medicines:read') ? optional(medicinesApi.listAll()) : [],
   ]), [])
-  const [prescriptions, items, records] = data ?? [[], [], []]
+  const [prescriptions, items, records, medicines] = data ?? [[], [], [], []]
 
   const [search, setSearch] = useState('')
   const [editing, setEditing] = useState(null)
@@ -39,6 +42,9 @@ export default function Prescriptions() {
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState(null)
   const form = useForm(EMPTY)
+  // Optional medicines for a new prescription, saved with it in one request.
+  const [lines, setLines] = useState([])
+  const [lineErrors, setLineErrors] = useState({}) // by line key
 
   const itemsByRx = useMemo(() => items.reduce((m, i) => ({ ...m, [i.prescription_id]: [...(m[i.prescription_id] ?? []), i] }), {}), [items])
   const rows = useMemo(() => {
@@ -51,22 +57,48 @@ export default function Prescriptions() {
   function openForm(p) {
     setFormError(null)
     form.reset(p === 'new' ? EMPTY : { record_id: String(p.record_id), instructions: p.instructions ?? '' })
+    setLines([])
+    setLineErrors({})
     setEditing(p)
+  }
+
+  function changeLines(next) {
+    setLineErrors((errs) => keepLineErrors(errs, lines, next))
+    setLines(next)
   }
 
   async function save() {
     const v = form.values
-    if (editing === 'new' && !v.record_id) { form.setErrors({ record_id: 'Choose a medical record.' }); return }
+    const isNew = editing === 'new'
+    const errs = isNew ? validateLines(lines) : []
+    setLineErrors(Object.fromEntries(lines.map((l, i) => [l.key, errs[i] ?? {}])))
+    if (isNew && !v.record_id) form.setErrors({ record_id: 'Choose a medical record.' })
+    if ((isNew && !v.record_id) || hasLineErrors(errs)) return
     setBusy(true)
     setFormError(null)
     try {
       const instructions = v.instructions.trim() || null
-      if (editing === 'new') { await prescriptionsApi.create({ record_id: Number(v.record_id), instructions }); notify('Prescription created. Add medicines under Prescription items.') }
-      else { await prescriptionsApi.update(editing.prescription_id, { instructions }); notify('Prescription updated.') }
+      if (isNew) {
+        await prescriptionsApi.create({ record_id: Number(v.record_id), instructions, items: linesPayload(lines) })
+        notify(lines.length
+          ? `Prescription created with ${plural(lines.length, 'medicine')}.`
+          : 'Prescription created. Add medicines under Prescription items.')
+      } else {
+        await prescriptionsApi.update(editing.prescription_id, { instructions })
+        notify('Prescription updated.')
+      }
       setEditing(null)
       reload()
     } catch (err) {
-      setFormError(form.applyServerErrors(err))
+      // 422 on a medicine line is shown on that line; 404/409 name the medicines involved.
+      const { lineErrors: perLine, other } = lineServerErrors(err, lines.length)
+      setLineErrors(Object.fromEntries(lines.map((l, i) => [l.key, perLine[i]])))
+      if (hasLineErrors(perLine)) {
+        form.applyServerErrors({ fieldErrors: other })
+        setFormError(other.items ?? 'Check the highlighted medicines.')
+      } else {
+        setFormError(form.applyServerErrors(err))
+      }
     } finally {
       setBusy(false)
     }
@@ -119,7 +151,7 @@ export default function Prescriptions() {
         />
       </Panel>
 
-      <FormModal open={!!editing} onClose={() => setEditing(null)} size="md"
+      <FormModal open={!!editing} onClose={() => setEditing(null)} size={editing === 'new' ? 'lg' : 'md'}
         title={editing === 'new' ? 'New prescription' : `Edit prescription #${editing?.prescription_id}`}
         onSubmit={save} busy={busy} error={formError} submitLabel={editing === 'new' ? 'Create' : 'Save changes'}>
         {editing === 'new' && (
@@ -133,6 +165,16 @@ export default function Prescriptions() {
           </Select>
         )}
         <Textarea label="Instructions" maxLength={2000} rows={4} {...form.bind('instructions')} />
+        {editing === 'new' && (
+          <section aria-label="Medicines" className="space-y-3">
+            <div>
+              <p className="text-[13px] font-medium text-ink-800">Medicines <span className="font-normal text-ink-500">(optional)</span></p>
+              <p className="text-xs text-ink-500">Saved together with the prescription. You can also add them later under Prescription items.</p>
+            </div>
+            <MedicineRows lines={lines} onChange={changeLines} errors={lines.map((l) => lineErrors[l.key])}
+              medicines={medicines} min={0} addLabel={lines.length ? 'Add another medicine' : 'Add a medicine'} />
+          </section>
+        )}
       </FormModal>
 
       <Modal open={!!viewing} onClose={() => setViewing(null)} title={`Prescription #${viewing?.prescription_id}`}

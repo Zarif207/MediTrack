@@ -34,7 +34,7 @@ def create_medical_record_endpoint(
     # Doctors may only write records for their own appointments.
     if not can_access(current_user, db.get(Appointment, data.appointment_id)):
         raise not_found("Appointment")
-    return create_medical_record(db, data)
+    return create_medical_record(db, data, actor_uid=current_user.firebase_uid)
 
 
 @router.get("/", response_model=list[MedicalRecordResponse])

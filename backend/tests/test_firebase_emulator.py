@@ -167,8 +167,15 @@ def test_role_comes_from_database_and_patient_can_book(client, db, world):
     assert r.status_code == 200
 
     # The same token now carries patient access: roles are read from the database.
+    # The patient completes their own profile, then books.
+    assert client.post("/appointments/book", headers=h, json=slot).status_code == 409
+    file = client.post("/patients/me", headers=h, json={
+        "first_name": "Emu", "last_name": "Lator", "date_of_birth": "1990-01-01", "gender": "Female",
+        "phone": "+1 555 0199", "blood_group": "O+", "nid": "1990010100199"})
+    assert file.status_code == 201, file.text
     booked = client.post("/appointments/book", headers=h, json=slot)
     assert booked.status_code == 201, booked.text
-    assert booked.json()["firebase_uid"] == acct["localId"] and booked.json()["patient_id"] is None
+    assert booked.json()["firebase_uid"] == acct["localId"]
+    assert booked.json()["patient_id"] == file.json()["patient_id"]
     mine = client.get("/appointments/", headers=h).json()
     assert [a["appointment_id"] for a in mine] == [booked.json()["appointment_id"]]

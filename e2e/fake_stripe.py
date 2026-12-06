@@ -37,6 +37,6 @@ class FakeStripeClient:
 def install(settings, stripe_module) -> None:
     settings.stripe_secret_key = "sk_test_e2e_fake"
     settings.stripe_webhook_secret = WEBHOOK_SECRET
-    settings.stripe_currency = "usd"
+    settings.stripe_currency = "bdt"
     settings.public_app_url = f"http://localhost:{__import__('os').getenv('E2E_APP_PORT', '5174')}"
     stripe_module.StripeClient = FakeStripeClient

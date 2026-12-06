@@ -158,3 +158,14 @@ def world(db):
     from tests.factories import build_world
 
     return build_world(db)
+
+
+@pytest.fixture(autouse=True)
+def local_storage(tmp_path, monkeypatch):
+    """Uploads go to a per-test temporary folder, never backend/.uploads."""
+    from app.core.config import settings as app_settings
+
+    root = tmp_path / "uploads"
+    monkeypatch.setattr(app_settings, "storage_backend", "local")
+    monkeypatch.setattr(app_settings, "local_storage_dir", root)
+    return root

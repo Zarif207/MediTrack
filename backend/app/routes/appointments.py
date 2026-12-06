@@ -1,7 +1,7 @@
 """
 Appointments router.
 
-  POST   /appointments/book          patient          self-booking (owner = verified UID)
+  POST   /appointments/book          patient with a patient file   self-booking (owner = verified UID)
   POST   /appointments/{id}/cancel   patient          cancel own upcoming appointment
   POST   /appointments/              appointments:write   staff scheduling for a patient record
   GET    /appointments/              patient (own) | appointments:read
@@ -9,17 +9,23 @@ Appointments router.
   PATCH  /appointments/{id}          appointments:write
   DELETE /appointments/{id}          appointments:delete
 
-A patient-role account can book without a clinical patient record. The booking
-is stored against the Firebase UID taken from the verified ID token; the body
-cannot choose the owner. Staff can later associate the booking with a patient
-record (PATCH patient_id, or by linking the account in user management).
+A patient-role account books once it has completed its own patient profile
+(POST /patients/me). The booking is stored against the Firebase UID taken from
+the verified ID token and the account's patient file; the body cannot choose
+either. Bookings made before profiles were required may still have no patient
+file; completing the profile attaches them.
 """
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import allow_patient_or, require_patient, require_permission
+from app.auth.dependencies import (
+    allow_patient_or,
+    require_patient,
+    require_patient_file,
+    require_permission,
+)
 from app.auth.ownership import can_access, is_patient, is_scoped, not_found, owns_appointment
 from app.database.dependencies import get_db
 from app.models.user_profile import UserProfile
@@ -52,7 +58,7 @@ router = APIRouter(prefix="/appointments", tags=["Appointments"])
 )
 def book_appointment_endpoint(
     data: PatientBookingRequest,
-    current_user: Annotated[UserProfile, Depends(require_patient())],
+    current_user: Annotated[UserProfile, Depends(require_patient_file())],
     db: Session = Depends(get_db),
 ):
     return book_appointment(db, current_user, data)
@@ -61,10 +67,10 @@ def book_appointment_endpoint(
 @router.post("/", response_model=AppointmentResponse, status_code=status.HTTP_201_CREATED)
 def create_appointment_endpoint(
     data: AppointmentCreate,
-    _: Annotated[UserProfile, Depends(require_permission("appointments:write"))],
+    current_user: Annotated[UserProfile, Depends(require_permission("appointments:write"))],
     db: Session = Depends(get_db),
 ):
-    return create_appointment(db, data)
+    return create_appointment(db, data, actor_uid=current_user.firebase_uid)
 
 
 @router.get("/", response_model=list[AppointmentResponse])
@@ -118,20 +124,20 @@ def cancel_own_appointment(
     appointment = get_appointment(db, appointment_id)
     if not owns_appointment(current_user, appointment):
         raise not_found("Appointment")
-    return cancel_by_patient(db, appointment)
+    return cancel_by_patient(db, appointment, actor_uid=current_user.firebase_uid)
 
 
 @router.patch("/{appointment_id}", response_model=AppointmentResponse)
 def edit_appointment(
     appointment_id: IdPath,
     data: AppointmentUpdate,
-    _: Annotated[UserProfile, Depends(require_permission("appointments:write"))],
+    current_user: Annotated[UserProfile, Depends(require_permission("appointments:write"))],
     db: Session = Depends(get_db),
 ):
     appointment = get_appointment(db, appointment_id)
     if appointment is None:
         raise HTTPException(status_code=404, detail="Appointment not found.")
-    return update_appointment(db, appointment, data)
+    return update_appointment(db, appointment, data, actor_uid=current_user.firebase_uid)
 
 
 @router.delete("/{appointment_id}", status_code=status.HTTP_204_NO_CONTENT)

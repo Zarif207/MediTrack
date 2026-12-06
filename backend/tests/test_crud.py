@@ -1,13 +1,17 @@
 """CRUD behaviour, validation, constraints and transaction safety for staff."""
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
+from sqlalchemy import event, text
+from sqlalchemy.exc import IntegrityError
 
-from tests.factories import auth, future_weekday
+from app.database.connection import engine
+from app.models import Appointment, MedicalRecord, Patient
+from tests.factories import auth, future_weekday, legacy_booking
 
 PATIENT = {"first_name": "Cara", "last_name": "Synthetic", "date_of_birth": "1970-03-04",
            "gender": "Female", "phone": "+1 (555) 010-2000", "email": "cara@example.com",
-           "blood_group": "O+"}
+           "blood_group": "O+", "nid": "1970030400001"}
 
 
 @pytest.fixture
@@ -46,8 +50,9 @@ def test_patient_validation(client, H, override):
 
 def test_patient_duplicate_email_is_409(client, H):
     client.post("/patients/", headers=H["admin"], json=PATIENT)
-    r = client.post("/patients/", headers=H["admin"], json={**PATIENT, "phone": "+15550102001"})
+    r = client.post("/patients/", headers=H["admin"], json={**PATIENT, "phone": "+15550102001", "nid": "1970030400002"})
     assert r.status_code == 409
+    assert "email" in r.json()["detail"]
     assert "psycopg" not in r.text and "UniqueViolation" not in r.text
 
 
@@ -65,8 +70,33 @@ def test_patient_with_appointments_cannot_be_deleted(client, world, H):
 def test_session_recovers_after_integrity_error(client, H):
     client.post("/patients/", headers=H["admin"], json=PATIENT)
     assert client.post("/patients/", headers=H["admin"], json=PATIENT).status_code == 409
-    r = client.post("/patients/", headers=H["admin"], json={**PATIENT, "email": "other@example.com"})
+    r = client.post("/patients/", headers=H["admin"], json={**PATIENT, "email": "other@example.com", "nid": "1970030400003"})
     assert r.status_code == 201
+
+
+def test_blood_group_is_required_for_new_patients(client, H):
+    without = {k: v for k, v in PATIENT.items() if k != "blood_group"}
+    r = client.post("/patients/", headers=H["admin"], json=without)
+    assert r.status_code == 422 and "blood_group" in r.text
+    assert client.post("/patients/", headers=H["admin"], json={**PATIENT, "blood_group": None}).status_code == 422
+
+
+def test_blood_group_cannot_be_cleared_but_legacy_patients_stay_editable(client, world, H):
+    pid = world.ids["patient_a"]  # factory patient registered without a blood group
+    r = client.patch(f"/patients/{pid}", headers=H["receptionist"], json={"phone": "+1 555 0177"})
+    assert r.status_code == 200, r.text
+    assert r.json()["phone"] == "+1 555 0177" and r.json()["blood_group"] is None
+    assert client.patch(f"/patients/{pid}", headers=H["admin"], json={"blood_group": None}).status_code == 422
+    assert client.patch(f"/patients/{pid}", headers=H["admin"], json={"blood_group": "Z+"}).status_code == 422
+    r = client.patch(f"/patients/{pid}", headers=H["admin"], json={"blood_group": "B-"})
+    assert r.status_code == 200 and r.json()["blood_group"] == "B-"
+
+
+def test_database_rejects_an_unknown_blood_group(db, world):
+    with pytest.raises(IntegrityError, match="ck_patients_blood_group"):
+        db.execute(text("UPDATE patients SET blood_group = 'Z+' WHERE patient_id = :id"),
+                   {"id": world.ids["patient_a"]})
+    db.rollback()
 
 
 # ── Departments & doctors ─────────────────────────────────────────────────────
@@ -201,6 +231,52 @@ def test_clinical_text_length_limits(client, world, H):
     assert r.status_code == 422
 
 
+def test_medical_record_shows_patient_blood_group(client, db, world, H):
+    db.get(Patient, world.ids["patient_a"]).blood_group = "AB+"
+    db.commit()
+    r = client.get(f"/medical-records/{world.ids['record_a']}", headers=H["doctor"])
+    assert r.status_code == 200 and r.json()["patient_blood_group"] == "AB+"
+    listed = {m["record_id"]: m["patient_blood_group"]
+              for m in client.get("/medical-records/", headers=H["admin"]).json()}
+    assert listed == {world.ids["record_a"]: "AB+", world.ids["record_b"]: None}
+    mine = client.get("/medical-records/", headers=H["patient_a"]).json()
+    assert [m["patient_blood_group"] for m in mine] == ["AB+"]
+
+
+def test_medical_record_list_loads_patients_without_n_plus_1(client, db, world, H):
+    def selects_for_list():
+        seen = []
+
+        def count(conn, cursor, statement, *args):
+            if statement.lstrip().upper().startswith("SELECT"):
+                seen.append(statement)
+
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            r = client.get("/medical-records/", headers=H["admin"])
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        assert r.status_code == 200
+        return len(seen), len(r.json())
+
+    before, rows = selects_for_list()
+    now = datetime.now()
+    for i in range(3):
+        p = Patient(first_name=f"Extra{i}", last_name="Synthetic", date_of_birth=date(1980, 1, 1),
+                    gender="Male", phone=f"+1000000009{i}", blood_group="O-", registered_at=now)
+        db.add(p)
+        db.flush()
+        a = Appointment(patient_id=p.patient_id, doctor_id=world.ids["doctor"], appointment_date=date(2025, 9, 1),
+                        appointment_time=time(9, i), status="completed", created_at=now)
+        db.add(a)
+        db.flush()
+        db.add(MedicalRecord(appointment_id=a.appointment_id, diagnosis="Extra", record_date=now))
+    db.commit()
+    after, rows_after = selects_for_list()
+    assert rows_after == rows + 3
+    assert after == before
+
+
 # ── Medicines ─────────────────────────────────────────────────────────────────
 
 def test_medicine_lifecycle_and_bounds(client, H):
@@ -248,10 +324,8 @@ def test_bill_validation(client, world, H, override, code):
     assert client.post("/bills/", headers=H["accountant"], json=body).status_code == code
 
 
-def test_no_bill_for_unlinked_booking(client, world, H):
-    appt = client.post("/appointments/book", headers=H["patient_u"], json={
-        "doctor_id": world.ids["doctor"], "appointment_date": future_weekday(7).isoformat(),
-        "appointment_time": "16:00"}).json()
+def test_no_bill_for_unlinked_booking(client, db, world, H):
+    appt = {"appointment_id": legacy_booking(db, world.uids["patient_u"], world.ids["doctor"])}
     r = client.post("/bills/", headers=H["accountant"], json={
         "patient_id": world.ids["patient_a"], "appointment_id": appt["appointment_id"], "amount": "10.00"})
     assert r.status_code == 409

@@ -24,7 +24,7 @@ def test_non_admin_cannot_change_roles_or_list_users(client, world, role):
     r = client.patch(f"/auth/users/{uid}/role", headers=auth(uid), json={"role": "admin"})
     assert r.status_code == 403
     assert client.get("/auth/users", headers=auth(uid)).status_code == 403
-    r = client.patch(f"/auth/users/{uid}/link-patient", headers=auth(uid), json={"patient_id": world.ids["patient_b"]})
+    r = client.patch(f"/auth/users/{uid}/link-doctor", headers=auth(uid), json={"doctor_id": world.ids["doctor"]})
     assert r.status_code == 403
     me = client.get("/auth/me", headers=auth(uid)).json()
     assert me["role"] != "admin"

@@ -11,9 +11,10 @@ from app.models.bill import Bill
 from app.models.patient import Patient
 from app.models.user_profile import UserProfile
 from app.schemas.bill import BillCreate, BillUpdate
+from app.services.notification_service import bill_event
 
 
-def create_bill(db: Session, data: BillCreate) -> Bill:
+def create_bill(db: Session, data: BillCreate, actor_uid: str | None = None) -> Bill:
     patient = db.get(Patient, data.patient_id)
     if patient is None:
         raise HTTPException(
@@ -74,6 +75,7 @@ def create_bill(db: Session, data: BillCreate) -> Bill:
 
     try:
         db.add(bill)
+        bill_event(db, bill, appointment, created=True, actor_uid=actor_uid)
         db.commit()
         db.refresh(bill)
         return bill
@@ -127,7 +129,7 @@ def get_bill(db: Session, bill_id: int) -> Bill:
     return bill
 
 
-def update_bill(db: Session, bill_id: int, data: BillUpdate) -> Bill:
+def update_bill(db: Session, bill_id: int, data: BillUpdate, actor_uid: str | None = None) -> Bill:
     bill = get_bill(db, bill_id)
     updates = data.changes()
 
@@ -138,8 +140,11 @@ def update_bill(db: Session, bill_id: int, data: BillUpdate) -> Bill:
     elif updates.get("payment_status") in {"pending", "cancelled"}:
         bill.paid_at = None
 
+    changed = any(getattr(bill, field) != value for field, value in updates.items())
     for field, value in updates.items():
         setattr(bill, field, value)
+    if changed:
+        bill_event(db, bill, bill.appointment, created=False, actor_uid=actor_uid)
 
     try:
         db.commit()

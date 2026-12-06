@@ -10,12 +10,14 @@ from app.database.dependencies import get_db
 from app.models.user_profile import UserProfile
 from app.routes.params import IdPath, IdQuery, Limit, Skip
 from app.schemas.prescription_item import (
+    PrescriptionItemBulkCreate,
     PrescriptionItemCreate,
     PrescriptionItemResponse,
     PrescriptionItemUpdate,
 )
 from app.services.prescription_item_service import (
     create_prescription_item,
+    create_prescription_items_bulk,
     delete_prescription_item,
     get_prescription_item,
     get_prescription_items,
@@ -43,7 +45,22 @@ def create_prescription_item_endpoint(
     prescription = db.get(Prescription, data.prescription_id)
     if prescription is not None and not _owned_prescription(current_user, prescription):
         raise not_found("Prescription")
-    return create_prescription_item(db, data)
+    return create_prescription_item(db, data, actor_uid=current_user.firebase_uid)
+
+
+# Declared before the /{item_id} routes.
+@router.post("/bulk", response_model=list[PrescriptionItemResponse], status_code=status.HTTP_201_CREATED)
+def bulk_create_prescription_items_endpoint(
+    data: PrescriptionItemBulkCreate,
+    current_user: Annotated[UserProfile, Depends(require_permission("prescription_items:write"))],
+    db: Session = Depends(get_db),
+):
+    """Add up to 20 medicines to one prescription in a single all-or-nothing request."""
+    prescription = db.get(Prescription, data.prescription_id)
+    if prescription is not None and not _owned_prescription(current_user, prescription):
+        raise not_found("Prescription")
+    return create_prescription_items_bulk(db, data.prescription_id, data.items,
+                                          actor_uid=current_user.firebase_uid)
 
 
 @router.get("/", response_model=list[PrescriptionItemResponse])

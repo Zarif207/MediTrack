@@ -1,11 +1,12 @@
 /**
- * Users & roles (admin). Assign roles, link patient accounts to patient
- * files, and link doctor accounts to doctor records. Linking is always a deliberate admin action — nothing is matched
+ * Users & roles (admin). Approve new accounts as patients, assign staff roles,
+ * and link doctor accounts to doctor records. Patients create and link their
+ * own patient file when they complete their profile; nothing is matched
  * automatically by name or email.
  */
 import { useMemo, useState } from 'react'
-import { RiLink, RiShieldUserLine } from 'react-icons/ri'
-import { authApi, doctorsApi, patientsApi } from '../services/api'
+import { RiCheckLine, RiLink, RiShieldUserLine } from 'react-icons/ri'
+import { authApi, doctorsApi } from '../services/api'
 import { useAsync } from '../hooks/useAsync'
 import { useAuth } from '../context/useAuth'
 import { useToast } from '../components/ui/useToast'
@@ -19,8 +20,10 @@ import FormModal from '../components/ui/FormModal'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import { Select } from '../components/ui/Field'
 import { Badge } from '../components/ui/StatusBadge'
-import { EmptyState } from '../components/ui/States'
-import { doctorName, formatDate, fullName, plural } from '../utils/format'
+import Button from '../components/ui/Button'
+import UserAvatar from '../components/UserAvatar'
+import { Alert, EmptyState } from '../components/ui/States'
+import { doctorName, formatDate, plural } from '../utils/format'
 
 const ROLES = ['user', 'patient', 'receptionist', 'doctor', 'pharmacist', 'accountant', 'admin']
 
@@ -28,17 +31,16 @@ export default function AdminUsers() {
   const { profile: me, refreshProfile } = useAuth()
   const { notify } = useToast()
   const { data, loading, error, reload } = useAsync(
-    () => Promise.all([authApi.listUsers(), patientsApi.listAll(), doctorsApi.listAll()]), [])
-  const [users, patients, doctors] = data ?? [[], [], []]
+    () => Promise.all([authApi.listUsers(), doctorsApi.listAll()]), [])
+  const [users, doctors] = data ?? [[], []]
   const doctorById = useMemo(() => Object.fromEntries(doctors.map((d) => [d.doctor_id, d])), [doctors])
   const doctorLinkedTo = useMemo(() => Object.fromEntries(users.filter((u) => u.doctor_id).map((u) => [u.doctor_id, u.firebase_uid])), [users])
-  const patientById = useMemo(() => Object.fromEntries(patients.map((p) => [p.patient_id, p])), [patients])
-  const linkedTo = useMemo(() => Object.fromEntries(users.filter((u) => u.patient_id).map((u) => [u.patient_id, u.firebase_uid])), [users])
 
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('')
   const [roleChange, setRoleChange] = useState(null) // { user, role }
-  const [linking, setLinking] = useState(null)
+  const [approving, setApproving] = useState(null) // uid being approved
+  const [approveError, setApproveError] = useState(null)
   const [doctorLinking, setDoctorLinking] = useState(null)
   const [linkValue, setLinkValue] = useState('')
   const [busy, setBusy] = useState(false)
@@ -67,18 +69,17 @@ export default function AdminUsers() {
     }
   }
 
-  async function applyLink() {
-    setBusy(true)
-    setActionError(null)
+  async function approve(u) {
+    setApproving(u.firebase_uid)
+    setApproveError(null)
     try {
-      await authApi.linkPatient(linking.firebase_uid, linkValue ? Number(linkValue) : null)
-      notify(linkValue ? 'Account linked to patient file.' : 'Patient file unlinked.')
-      setLinking(null)
+      await authApi.setRole(u.firebase_uid, 'patient')
+      notify(`${label(u)} approved as a patient. They can now complete their profile and book.`)
       reload()
     } catch (err) {
-      setActionError(err.message)
+      setApproveError(`${label(u)} could not be approved: ${err.message}`)
     } finally {
-      setBusy(false)
+      setApproving(null)
     }
   }
 
@@ -108,14 +109,11 @@ export default function AdminUsers() {
         </button>
       )
     }
-    if (u.role === 'patient' || u.patient_id) {
-      return (
-        <button type="button" onClick={open(setLinking, u.patient_id)} className="inline-flex items-center gap-1.5 text-[13px] hover:underline">
-          {u.patient_id
-            ? <><RiLink aria-hidden size={14} className="text-pine-600" />{fullName(patientById[u.patient_id]) || `#${u.patient_id}`}</>
-            : <Badge tone="warn">Not linked</Badge>}
-        </button>
-      )
+    if (u.role === 'patient') {
+      // Read-only: the patient creates and links their own file.
+      return u.patient_id
+        ? <span className="inline-flex items-center gap-1.5 text-[13px]"><RiCheckLine aria-hidden size={14} className="text-pine-600" />Patient file #{u.patient_id}</span>
+        : <Badge tone="neutral">Profile not completed</Badge>
     }
     return <span className="text-ink-400">—</span>
   }
@@ -125,7 +123,8 @@ export default function AdminUsers() {
   return (
     <>
       <PageHeader title="Users & roles"
-        description="New accounts start as “Awaiting access”. Assign a role, then link patient accounts to their patient file and doctor accounts to their doctor record." />
+        description="New accounts start as “Awaiting access”. Approve patients with one click — they then complete their own profile. Give staff a role, and link doctor accounts to their doctor record." />
+      {approveError && <div className="mb-4"><Alert onDismiss={() => setApproveError(null)}>{approveError}</Alert></div>}
       <Panel>
         <Toolbar count={!loading && !error ? plural(rows.length, 'account') : undefined}>
           <SearchInput value={search} onChange={setSearch} placeholder="Name, email or UID" className="sm:w-72" />
@@ -139,15 +138,26 @@ export default function AdminUsers() {
           empty={<EmptyState icon={RiShieldUserLine} title="No accounts found" />}
           columns={[
             { key: 'user', header: 'Account', primary: true, render: (u) => (
-              <span><span className="block font-medium text-ink-900">{label(u)}{u.firebase_uid === me?.firebase_uid && <span className="font-normal text-ink-500"> (you)</span>}</span>
-                <span className="block text-xs text-ink-500">{u.email ?? 'No email'}</span></span>
+              <span className="flex items-center gap-2.5">
+                <UserAvatar user={u} name={label(u)} size="md" />
+                <span className="min-w-0"><span className="block font-medium text-ink-900">{label(u)}{u.firebase_uid === me?.firebase_uid && <span className="font-normal text-ink-500"> (you)</span>}</span>
+                  <span className="block text-xs text-ink-500">{u.email ?? 'No email'}</span></span>
+              </span>
             ) },
             { key: 'role', header: 'Role', render: (u) => (
-              <select aria-label={`Role for ${label(u)}`} value={u.role} disabled={u.firebase_uid === me?.firebase_uid}
-                onChange={(e) => { setActionError(null); setRoleChange({ user: u, role: e.target.value }) }}
-                className="control h-8 w-40 py-1 text-[13px]">
-                {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
-              </select>
+              <span className="flex flex-wrap items-center gap-2">
+                <select aria-label={`Role for ${label(u)}`} value={u.role} disabled={u.firebase_uid === me?.firebase_uid}
+                  onChange={(e) => { setActionError(null); setRoleChange({ user: u, role: e.target.value }) }}
+                  className="control h-8 w-40 py-1 text-[13px]">
+                  {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+                </select>
+                {u.role === 'user' && (
+                  <Button size="sm" icon={RiCheckLine} loading={approving === u.firebase_uid}
+                    disabled={approving !== null} onClick={() => approve(u)}>
+                    Approve as patient
+                  </Button>
+                )}
+              </span>
             ) },
             { key: 'link', header: 'Linked record', render: linkCell },
             { key: 'created', header: 'Joined', hideOnMobile: true, render: (u) => formatDate(u.created_at) },
@@ -159,22 +169,6 @@ export default function AdminUsers() {
         title="Change role?"
         message={roleChange ? `${label(roleChange.user)} will become ${ROLE_LABELS[roleChange.role]}. The change applies to their next request.` : ''}
         confirmLabel="Change role" loading={busy} error={actionError} />
-
-      <FormModal open={!!linking} onClose={() => setLinking(null)} size="md" title="Link patient file"
-        description={linking ? label(linking) : ''} onSubmit={applyLink} busy={busy} error={actionError} submitLabel="Save link">
-        <p className="text-sm text-ink-600">
-          Only link a file after confirming the person’s identity. Their online bookings will be attached to the file,
-          and they will see its visit records, prescriptions and bills.
-        </p>
-        <Select label="Patient file" value={linkValue} onChange={(e) => setLinkValue(e.target.value)}>
-          <option value="">Not linked</option>
-          {patients.map((p) => {
-            const taken = linkedTo[p.patient_id] && linkedTo[p.patient_id] !== linking?.firebase_uid
-            return <option key={p.patient_id} value={p.patient_id} disabled={taken}>{fullName(p)} · #{p.patient_id}{taken ? ' (linked to another account)' : ''}</option>
-          })}
-        </Select>
-        {linking?.role !== 'patient' && <p className="text-xs text-warn-700">This account does not have the patient role, so a link has no effect until it does.</p>}
-      </FormModal>
 
       <FormModal open={!!doctorLinking} onClose={() => setDoctorLinking(null)} size="md" title="Link doctor record"
         description={doctorLinking ? label(doctorLinking) : ''} onSubmit={applyDoctorLink} busy={busy} error={actionError} submitLabel="Save link">

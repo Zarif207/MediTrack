@@ -21,6 +21,7 @@ import FormModal from '../components/ui/FormModal'
 import Modal from '../components/ui/Modal'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import DetailList from '../components/ui/DetailList'
+import AttachmentList from '../components/attachments/AttachmentList'
 import { FieldGrid, Input, Select, Textarea } from '../components/ui/Field'
 import { EmptyState } from '../components/ui/States'
 import { doctorName, formatDate, formatDateTime, formatTime, fullName, plural, todayISO } from '../utils/format'
@@ -82,7 +83,7 @@ function AppointmentForm({ form, patients, doctors, editing }) {
 }
 
 export default function Appointments() {
-  const { can } = useAuth()
+  const { can, role } = useAuth()
   const { notify } = useToast()
   const canWrite = can('appointments:write')
   const canDelete = can('appointments:delete')
@@ -279,6 +280,12 @@ export default function Appointments() {
             ['Reason', viewing.reason],
             ['Created', formatDateTime(viewing.created_at)],
           ]} />
+        )}
+        {viewing && ['admin', 'doctor'].includes(role) && (
+          <section className="mt-5 space-y-2 border-t border-ink-100 pt-4">
+            <h3 className="text-sm font-semibold">Patient files</h3>
+            <AttachmentList appointmentId={viewing.appointment_id} emptyText="The patient has not attached any files." />
+          </section>
         )}
       </Modal>
 

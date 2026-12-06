@@ -8,17 +8,25 @@ Authenticated (any role):
     GET   /auth/me                       — the caller's profile and permissions.
     POST  /auth/me/refresh               — same as GET /auth/me (kept for clients).
     PATCH /auth/me                       — change the caller's display name only.
+    PUT   /auth/me/avatar                — set or replace the caller's profile picture
+                                           (JPEG/PNG/WEBP, checked by content, at most 2 MB).
+    GET   /auth/me/avatar                — the caller's picture.
+    DELETE /auth/me/avatar               — remove it.
 
 Admin only (users:manage):
     GET   /auth/users                    — list all profiles.
-    PATCH /auth/users/{uid}/role         — set a user's role.
-    PATCH /auth/users/{uid}/link-patient — link/unlink an account and a patient record.
+    PATCH /auth/users/{uid}/role         — set a user's role ("Approve as patient" sets 'patient').
     PATCH /auth/users/{uid}/link-doctor  — link/unlink an account and a doctor record.
+    GET   /auth/users/{uid}/avatar       — a user's profile picture.
+
+Patient files are not linked by an administrator: an approved patient creates
+their own file with POST /patients/me, which links it to their account.
 """
+import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
+from fastapi import APIRouter, Depends, File, HTTPException, Path, Response, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -29,11 +37,13 @@ from app.auth.dependencies import (
     verify_firebase_token,
 )
 from app.auth.permissions import permissions_for
+from app.core.config import settings
 from app.database.dependencies import get_db
-from app.models.appointment import Appointment
 from app.models.doctor import Doctor
-from app.models.patient import Patient
 from app.models.user_profile import UserProfile
+from app.services.file_validation import IMAGE_KINDS, read_upload
+from app.services.notification_service import role_event, signup_event
+from app.services.storage import get_storage
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -53,6 +63,9 @@ class UserProfileResponse(BaseModel):
     patient_id: int | None
     doctor_id: int | None = None
     created_at: datetime | None = None
+    # The storage path itself is never exposed.
+    has_avatar: bool = False
+    avatar_updated_at: datetime | None = None
 
 
 class MeResponse(UserProfileResponse):
@@ -69,10 +82,6 @@ class RegisterRequest(BaseModel):
 
 class RoleUpdateRequest(BaseModel):
     role: Role
-
-
-class LinkPatientRequest(BaseModel):
-    patient_id: int | None = Field(default=None, gt=0, le=2**63 - 1)
 
 
 class LinkDoctorRequest(BaseModel):
@@ -123,6 +132,7 @@ def register(
             created_at=datetime.now(),
         )
         db.add(profile)
+        signup_event(db, profile)
         db.commit()
         db.refresh(profile)
         return _me(profile)
@@ -163,6 +173,69 @@ def update_me(
     return _me(current_user)
 
 
+# ── Profile picture ───────────────────────────────────────────────────────────
+
+_IMAGE_HEADERS = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"}
+_IMAGE_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
+
+
+def _avatar_response(profile: UserProfile | None) -> Response:
+    if profile is None or profile.avatar_path is None:
+        raise HTTPException(status_code=404, detail="No profile picture.")
+    try:
+        data, _ = get_storage().get(profile.avatar_path)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="No profile picture.") from None
+    # The type follows from the extension chosen at upload, which came from the content.
+    media_type = _IMAGE_TYPES.get(profile.avatar_path.rsplit(".", 1)[-1], "application/octet-stream")
+    return Response(content=data, media_type=media_type, headers=_IMAGE_HEADERS)
+
+
+@router.put("/me/avatar", response_model=MeResponse)
+async def set_my_avatar(
+    current_user: Annotated[UserProfile, Depends(get_current_user)],
+    file: Annotated[UploadFile, File()],
+    db: Session = Depends(get_db),
+):
+    data, kind = await read_upload(file, settings.max_avatar_bytes, IMAGE_KINDS)
+    storage = get_storage()
+    new_path = f"avatars/{uuid.uuid4().hex}.{kind.ext}"
+    storage.put(new_path, data, kind.content_type)
+    old_path = current_user.avatar_path
+    current_user.avatar_path = new_path
+    current_user.avatar_updated_at = datetime.now()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        storage.delete(new_path)
+        raise
+    if old_path:
+        storage.delete(old_path)
+    db.refresh(current_user)
+    return _me(current_user)
+
+
+@router.delete("/me/avatar", response_model=MeResponse)
+def delete_my_avatar(
+    current_user: Annotated[UserProfile, Depends(get_current_user)],
+    db: Session = Depends(get_db),
+):
+    old_path = current_user.avatar_path
+    current_user.avatar_path = None
+    current_user.avatar_updated_at = datetime.now()
+    db.commit()
+    if old_path:
+        get_storage().delete(old_path)
+    db.refresh(current_user)
+    return _me(current_user)
+
+
+@router.get("/me/avatar")
+def get_my_avatar(current_user: Annotated[UserProfile, Depends(get_current_user)]):
+    return _avatar_response(current_user)
+
+
 # ── Administration ────────────────────────────────────────────────────────────
 
 AdminUser = Annotated[UserProfile, Depends(require_permission("users:manage"))]
@@ -173,6 +246,11 @@ def list_users(_: AdminUser, db: Session = Depends(get_db)):
     return db.scalars(
         select(UserProfile).order_by(UserProfile.created_at, UserProfile.firebase_uid)
     ).all()
+
+
+@router.get("/users/{uid}/avatar", summary="Admin: a user's profile picture")
+def get_user_avatar(uid: Uid, _: AdminUser, db: Session = Depends(get_db)):
+    return _avatar_response(db.get(UserProfile, uid))
 
 
 @router.patch(
@@ -213,71 +291,8 @@ def set_user_role(
     if old_role == "patient" and body.role == "user":
         profile.patient_id = None
 
-    db.commit()
-    db.refresh(profile)
-    return profile
-
-
-@router.patch(
-    "/users/{uid}/link-patient",
-    response_model=UserProfileResponse,
-    summary="Admin: link (or unlink) a Firebase account to a patient record",
-)
-def link_patient(
-    uid: Uid,
-    body: LinkPatientRequest,
-    _: AdminUser,
-    db: Session = Depends(get_db),
-):
-    """
-    Sets user_profiles.patient_id. This is the only way an account gains access
-    to an existing clinical record; nothing is linked automatically by name or
-    email.
-
-    Bookings this account made (appointments.firebase_uid = uid) follow the
-    link: unlinked bookings are attached to the new record, and changing or
-    removing a link moves bookings off the previous record — except bookings
-    that already have a medical record or bill, which staff must resolve.
-    Appointments created by staff for other patients are never touched.
-    """
-    profile = db.get(UserProfile, uid)
-    if profile is None:
-        raise HTTPException(status_code=404, detail="User profile not found.")
-
-    if body.patient_id is not None:
-        if db.get(Patient, body.patient_id) is None:
-            raise HTTPException(status_code=404, detail="Patient not found.")
-        other = db.scalars(
-            select(UserProfile).where(
-                UserProfile.patient_id == body.patient_id,
-                UserProfile.firebase_uid != uid,
-            )
-        ).first()
-        if other is not None:
-            raise HTTPException(
-                status_code=409,
-                detail="This patient record is already linked to another account.",
-            )
-
-    previous_patient_id = profile.patient_id
-    profile.patient_id = body.patient_id
-
-    # Bookings this account made: move the ones without clinical data from the
-    # previous link (if any) or from "unlinked" to the new record. Bookings that
-    # already carry a medical record or bill stay where they are.
-    if previous_patient_id != body.patient_id:
-        own_bookings = db.scalars(
-            select(Appointment).where(
-                Appointment.firebase_uid == uid,
-                Appointment.patient_id.is_(None)
-                if previous_patient_id is None
-                else Appointment.patient_id == previous_patient_id,
-            )
-        ).all()
-        for appointment in own_bookings:
-            if appointment.medical_record is None and appointment.bill is None:
-                appointment.patient_id = body.patient_id
-
+    if body.role != old_role:
+        role_event(db, profile, actor_uid=admin.firebase_uid)
     db.commit()
     db.refresh(profile)
     return profile

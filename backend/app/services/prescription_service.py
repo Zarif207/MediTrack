@@ -12,6 +12,8 @@ from app.models.prescription import Prescription
 from app.models.prescription_item import PrescriptionItem
 from app.models.user_profile import UserProfile
 from app.schemas.prescription import PrescriptionCreate, PrescriptionUpdate
+from app.services.notification_service import prescription_event
+from app.services.prescription_item_service import create_prescription_items_bulk
 
 _RECORD_DETAILS = (
     selectinload(Prescription.medical_record)
@@ -24,20 +26,30 @@ _RECORD_DETAILS = (
 
 
 def create_prescription(
-    db: Session, data: PrescriptionCreate
+    db: Session, data: PrescriptionCreate, actor_uid: str | None = None
 ) -> Prescription:
-    if db.get(MedicalRecord, data.record_id) is None:
+    record = db.get(MedicalRecord, data.record_id)
+    if record is None:
         raise HTTPException(status_code=404, detail="Medical record not found.")
 
     prescription = Prescription(
-        **data.model_dump(),
+        **data.model_dump(exclude={"items"}),
         prescription_date=datetime.now(),
     )
     db.add(prescription)
 
+    # The prescription and its medicines are saved together, or not at all.
     try:
+        db.flush()
+        if data.items:
+            create_prescription_items_bulk(db, prescription.prescription_id, data.items, commit=False)
+        prescription_event(db, record.appointment, prescription.prescription_id, added_medicines=False,
+                           actor_uid=actor_uid)
         db.commit()
         db.refresh(prescription)
+    except HTTPException:
+        db.rollback()
+        raise
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(

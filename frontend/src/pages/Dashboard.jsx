@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import {
-  RiArrowRightLine, RiCalendarCheckLine, RiCalendarScheduleLine, RiTimeLine,
+  RiArrowRightLine, RiCalendarCheckLine, RiCalendarScheduleLine, RiProfileLine, RiTimeLine,
 } from 'react-icons/ri'
 import { useAuth } from '../context/useAuth'
 import { ROLE_LABELS } from '../config/navigation'
@@ -14,6 +14,7 @@ import Button from '../components/ui/Button'
 import StatusBadge from '../components/ui/StatusBadge'
 import { EmptyState, ErrorState, LoadingState, Alert } from '../components/ui/States'
 import { AppointmentRow } from './patient/MyAppointments'
+import NotificationsPanel from '../components/notifications/NotificationsPanel'
 import { FullyPaid, PendingPayments } from '../components/billing/BillingGroups'
 import {
   doctorName, formatCurrency, formatDate, formatTime, isUpcoming, plural, todayISO,
@@ -78,6 +79,7 @@ function AwaitingAccess() {
           </div>
         ))}
       </Panel>
+      <NotificationsPanel className="mt-6" />
       <p className="mt-6 text-sm text-ink-600">
         Meanwhile you can browse <Link className="link" to="/public/doctors">our doctors</Link> and{' '}
         <Link className="link" to="/public/departments">departments</Link>.
@@ -88,8 +90,27 @@ function AwaitingAccess() {
 
 // ── Patient ───────────────────────────────────────────────────────────────────
 
+function CompleteProfileCard() {
+  return (
+    <Panel className="mb-6 border-pine-200" bodyClassName="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-pine-50 text-pine-700">
+        <RiProfileLine aria-hidden size={20} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h2 className="text-sm font-semibold text-ink-900">Complete your profile</h2>
+        <p className="mt-0.5 text-sm text-ink-600">
+          Add your details once to open your patient file. Then you can book appointments and see your visit records,
+          prescriptions and bills here.
+        </p>
+      </div>
+      <Button to="/patient/profile">Complete profile</Button>
+    </Panel>
+  )
+}
+
 function PatientDashboard() {
   const { profile } = useAuth()
+  const hasFile = profile?.patient_id != null
   const { data, loading, error, reload } = useAsync(() => Promise.all([
     appointmentsApi.listAll(),
     optional(doctorsApi.listAll()),
@@ -116,8 +137,10 @@ function PatientDashboard() {
             {greeting()}{firstName(profile) ? `, ${firstName(profile)}` : ''}
           </h1>
         </div>
-        <Button size="lg" icon={RiCalendarScheduleLine} to="/patient/book-appointment">Book an appointment</Button>
+        {hasFile && <Button size="lg" icon={RiCalendarScheduleLine} to="/patient/book-appointment">Book an appointment</Button>}
       </div>
+
+      {!hasFile && <CompleteProfileCard />}
 
       {loading ? <Panel><LoadingState /></Panel> : error ? (
         <Panel><ErrorState error={error} onRetry={reload} /></Panel>
@@ -132,8 +155,11 @@ function PatientDashboard() {
                 </ul>
               ) : (
                 <EmptyState icon={RiCalendarCheckLine} title="Nothing booked"
-                  description="Choose a doctor and an open time — it takes about a minute."
-                  action={<Button size="sm" to="/patient/book-appointment">Book appointment</Button>} />
+                  description={hasFile ? 'Choose a doctor and an open time — it takes about a minute.'
+                    : 'Complete your profile first, then choose a doctor and an open time.'}
+                  action={<Button size="sm" to={hasFile ? '/patient/book-appointment' : '/patient/profile'}>
+                    {hasFile ? 'Book appointment' : 'Complete profile'}
+                  </Button>} />
               )}
             </Panel>
 
@@ -141,6 +167,8 @@ function PatientDashboard() {
               <PendingPayments summary={billSummary} canPay showPatient={false} title="Bills to pay"
                 action={<Link to="/bills" className="link text-[13px]">All bills</Link>} />
             )}
+
+            <NotificationsPanel />
 
             {latestRecord && (
               <Panel title="Latest visit record" description={formatDate(latestRecord.record_date)}
@@ -157,12 +185,6 @@ function PatientDashboard() {
             <Figure label="Outstanding bills" value={outstanding.length}
               note={outstanding.length ? formatCurrency(outstanding.reduce((s, b) => s + Number.parseFloat(b.amount), 0)) : null}
               to="/bills" />
-            {profile?.patient_id == null && (
-              <Alert tone="info">
-                Visit records, prescriptions and bills appear once the clinic links your account to your patient file.
-                Booking works now.
-              </Alert>
-            )}
           </aside>
         </div>
       )}
@@ -194,15 +216,10 @@ function StaffDashboard() {
   const todays = (d.appts ?? [])
     .filter((a) => a.appointment_date === today)
     .sort((a, b) => a.appointment_time.localeCompare(b.appointment_time))
-  const awaitingRecord = (d.appts ?? []).filter((a) => a.patient_id == null && ['scheduled', 'confirmed'].includes(a.status))
   const lowStock = (d.medicines ?? []).filter((m) => m.stock_quantity <= 10)
 
   const figures = [
     d.appts && { label: 'Appointments today', value: todays.length, to: '/appointments' },
-    d.appts && can('appointments:write') && {
-      label: 'Bookings without a patient file', value: awaitingRecord.length, to: '/appointments',
-      note: awaitingRecord.length ? 'Link them before adding records or bills' : null,
-    },
     d.patients && { label: 'Patients on file', value: d.patients.length, to: '/patients' },
     d.pendingBills && {
       label: 'Pending bills', value: d.pendingBills.length, to: '/bills',
@@ -236,6 +253,8 @@ function StaffDashboard() {
               {figures.map((f) => <Figure key={f.label} {...f} />)}
             </div>
           )}
+
+          <NotificationsPanel />
 
           {d.appts && (
             <Panel title="Today's schedule" description={plural(todays.length, 'appointment')}

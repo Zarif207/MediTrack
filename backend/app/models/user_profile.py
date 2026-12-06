@@ -15,12 +15,13 @@ Design notes:
 - We do NOT store passwords. Firebase handles authentication.
 - firebase_uid is the primary key (the string UID Firebase assigns).
 - role is application-level and authoritative; the client cannot self-promote.
-- patient_id is a nullable FK to patients.patient_id — set by admin only.
+- patient_id is a nullable, unique FK to patients.patient_id. It is set when a
+  patient-role account completes its own patient profile (POST /patients/me).
 - display_name and email are cached from the Firebase token for display only.
 """
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, String
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -51,6 +52,8 @@ class UserProfile(Base):
             "'doctor', 'pharmacist', 'accountant')",
             name="ck_user_profiles_role",
         ),
+        # One account per patient file.
+        UniqueConstraint("patient_id", name="uq_user_profiles_patient_id"),
     )
 
     firebase_uid: Mapped[str] = mapped_column(
@@ -74,7 +77,7 @@ class UserProfile(Base):
         ForeignKey("patients.patient_id", ondelete="SET NULL"),
         nullable=True,
         default=None,
-        comment="FK to patients.patient_id — set by admin only, never by the user",
+        comment="FK to patients.patient_id — set when the patient completes their own profile",
     )
 
     # Which doctor record a doctor-role account acts as. Set by an admin only;
@@ -105,6 +108,14 @@ class UserProfile(Base):
         nullable=False,
         default=datetime.now,
     )
+
+    # Profile picture: a server-generated storage path, never sent to clients.
+    avatar_path: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
+    avatar_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+
+    @property
+    def has_avatar(self) -> bool:
+        return self.avatar_path is not None
 
     patient: Mapped["Patient | None"] = relationship(
         "Patient",

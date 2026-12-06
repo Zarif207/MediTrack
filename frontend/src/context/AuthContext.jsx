@@ -11,7 +11,9 @@
  *   status        'loading' | 'signed-out' | 'ready' | 'error'
  *   profileError  ApiError | null
  *   can(perm)     true if the profile holds the permission
- *   signIn, signUp, signOut, sendPasswordReset, refreshProfile, updateDisplayName
+ *   avatarUrl     object URL of the signed-in user's profile picture, or null
+ *   signIn, signUp, signOut, sendPasswordReset, refreshProfile, updateDisplayName,
+ *   setAvatar(file), removeAvatar()
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -34,6 +36,10 @@ export function AuthProvider({ children }) {
   const [sessionExpired, setSessionExpired] = useState(false)
   // Display name chosen at sign-up, sent with the first /auth/register call.
   const pendingName = useRef(null)
+  // The picture is fetched with the token (no plain URL exists) and cached as
+  // an object URL, refetched only when avatar_updated_at changes.
+  const [avatar, setAvatarState] = useState({ key: null, url: null })
+  const avatarKey = profile?.has_avatar ? `${profile.firebase_uid}:${profile.avatar_updated_at}` : null
 
   const loadProfile = useCallback(async () => {
     setProfileError(null)
@@ -74,6 +80,36 @@ export function AuthProvider({ children }) {
     }
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired)
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired)
+  }, [])
+
+  useEffect(() => {
+    if (!avatarKey) return undefined
+    let cancelled = false
+    let url = null
+    authApi.myAvatar()
+      .then(({ blob }) => {
+        if (cancelled) return
+        url = URL.createObjectURL(blob)
+        setAvatarState({ key: avatarKey, url })
+      })
+      .catch(() => { if (!cancelled) setAvatarState({ key: avatarKey, url: null }) })
+    return () => {
+      cancelled = true
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [avatarKey])
+  const avatarUrl = avatarKey && avatar.key === avatarKey ? avatar.url : null
+
+  const setAvatar = useCallback(async (file, onProgress) => {
+    const p = await authApi.setAvatar(file, onProgress)
+    setProfile(p)
+    return p
+  }, [])
+
+  const removeAvatar = useCallback(async () => {
+    const p = await authApi.removeAvatar()
+    setProfile(p)
+    return p
   }, [])
 
   const signIn = useCallback(async (email, password) => {
@@ -121,9 +157,12 @@ export function AuthProvider({ children }) {
       sendPasswordReset,
       refreshProfile: loadProfile,
       updateDisplayName,
+      avatarUrl,
+      setAvatar,
+      removeAvatar,
     }
   }, [user, profile, status, profileError, sessionExpired, signIn, signUp, signOut,
-    sendPasswordReset, loadProfile, updateDisplayName])
+    sendPasswordReset, loadProfile, updateDisplayName, avatarUrl, setAvatar, removeAvatar])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
