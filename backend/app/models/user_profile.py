@@ -28,7 +28,7 @@ from app.database.base import Base
 
 
 VALID_ROLES = frozenset({
-    "user",           # default — new registration, no clinical permissions
+    "user",           # retired default (no permissions); kept valid for old rows
     "patient",        # can book appointments, view own health data when linked
     "admin",
     "receptionist",
@@ -65,7 +65,7 @@ class UserProfile(Base):
     role: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        default="user",
+        default="patient",
         comment=(
             "Application role: user|patient|admin|receptionist|"
             "doctor|pharmacist|accountant"

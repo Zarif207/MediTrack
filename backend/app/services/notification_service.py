@@ -136,7 +136,7 @@ def appointment_event(db: Session, appointment: Appointment, *, kind: str, verb:
 # ── Account events ────────────────────────────────────────────────────────────
 
 ROLE_NAMES = {
-    "user": "Awaiting access", "patient": "Patient", "doctor": "Doctor", "pharmacist": "Pharmacist",
+    "user": "No access", "patient": "Patient", "doctor": "Doctor", "pharmacist": "Pharmacist",
     "receptionist": "Receptionist", "accountant": "Accountant", "admin": "Administrator",
 }
 
@@ -144,18 +144,17 @@ ROLE_NAMES = {
 def signup_event(db: Session, profile: UserProfile) -> None:
     who = profile.display_name or profile.email or "Someone"
     notify(db, role_uids(db, "admin"), kind="signup", actor_uid=profile.firebase_uid,
-           title="New account awaiting access", body=f"{who} signed up and is waiting for a role.",
+           title="New patient account", body=f"{who} signed up as a patient.",
            section="/admin/users")
 
 
 def role_event(db: Session, profile: UserProfile, *, actor_uid: str | None) -> None:
+    """Tell the account its access changed. Becoming a patient needs no notice: it is the default."""
     if profile.role == "patient":
-        title, body = "You're approved as a patient", "Complete your profile once, then you can book appointments."
-        link = "/patient/profile"
-    else:
-        title, body, link = "Your access changed", f"Your role is now {ROLE_NAMES.get(profile.role, profile.role)}.", None
+        return
     notify(db, [profile.firebase_uid], kind="role_changed", actor_uid=actor_uid,
-           title=title, body=body, section="/dashboard", link=link)
+           title="Your access changed", body=f"Your role is now {ROLE_NAMES.get(profile.role, profile.role)}.",
+           section="/dashboard")
 
 
 def profile_completed_event(db: Session, profile: UserProfile, patient) -> None:

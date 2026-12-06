@@ -1,6 +1,6 @@
 /**
- * Users & roles (admin). Approve new accounts as patients, assign staff roles,
- * and link doctor accounts to doctor records. Patients create and link their
+ * Users & roles (admin). Every new account is a patient automatically; admins
+ * give staff roles here and link doctor accounts to doctor records. Patients create and link their
  * own patient file when they complete their profile; nothing is matched
  * automatically by name or email.
  */
@@ -20,12 +20,12 @@ import FormModal from '../components/ui/FormModal'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import { Select } from '../components/ui/Field'
 import { Badge } from '../components/ui/StatusBadge'
-import Button from '../components/ui/Button'
 import UserAvatar from '../components/UserAvatar'
-import { Alert, EmptyState } from '../components/ui/States'
+import { EmptyState } from '../components/ui/States'
 import { doctorName, formatDate, plural } from '../utils/format'
 
-const ROLES = ['user', 'patient', 'receptionist', 'doctor', 'pharmacist', 'accountant', 'admin']
+// 'user' is a retired role kept only for old rows; it is not offered.
+const ROLES = ['patient', 'receptionist', 'doctor', 'pharmacist', 'accountant', 'admin']
 
 export default function AdminUsers() {
   const { profile: me, refreshProfile } = useAuth()
@@ -39,8 +39,6 @@ export default function AdminUsers() {
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('')
   const [roleChange, setRoleChange] = useState(null) // { user, role }
-  const [approving, setApproving] = useState(null) // uid being approved
-  const [approveError, setApproveError] = useState(null)
   const [doctorLinking, setDoctorLinking] = useState(null)
   const [linkValue, setLinkValue] = useState('')
   const [busy, setBusy] = useState(false)
@@ -66,20 +64,6 @@ export default function AdminUsers() {
       setActionError(err.message)
     } finally {
       setBusy(false)
-    }
-  }
-
-  async function approve(u) {
-    setApproving(u.firebase_uid)
-    setApproveError(null)
-    try {
-      await authApi.setRole(u.firebase_uid, 'patient')
-      notify(`${label(u)} approved as a patient. They can now complete their profile and book.`)
-      reload()
-    } catch (err) {
-      setApproveError(`${label(u)} could not be approved: ${err.message}`)
-    } finally {
-      setApproving(null)
     }
   }
 
@@ -123,8 +107,7 @@ export default function AdminUsers() {
   return (
     <>
       <PageHeader title="Users & roles"
-        description="New accounts start as “Awaiting access”. Approve patients with one click — they then complete their own profile. Give staff a role, and link doctor accounts to their doctor record." />
-      {approveError && <div className="mb-4"><Alert onDismiss={() => setApproveError(null)}>{approveError}</Alert></div>}
+        description="Every new account is a patient and completes its own profile before booking. Change the role here to give someone a staff role, and link doctor accounts to their doctor record." />
       <Panel>
         <Toolbar count={!loading && !error ? plural(rows.length, 'account') : undefined}>
           <SearchInput value={search} onChange={setSearch} placeholder="Name, email or UID" className="sm:w-72" />
@@ -149,14 +132,9 @@ export default function AdminUsers() {
                 <select aria-label={`Role for ${label(u)}`} value={u.role} disabled={u.firebase_uid === me?.firebase_uid}
                   onChange={(e) => { setActionError(null); setRoleChange({ user: u, role: e.target.value }) }}
                   className="control h-8 w-40 py-1 text-[13px]">
+                  {!ROLES.includes(u.role) && <option value={u.role} disabled>{ROLE_LABELS[u.role] ?? u.role}</option>}
                   {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
                 </select>
-                {u.role === 'user' && (
-                  <Button size="sm" icon={RiCheckLine} loading={approving === u.firebase_uid}
-                    disabled={approving !== null} onClick={() => approve(u)}>
-                    Approve as patient
-                  </Button>
-                )}
               </span>
             ) },
             { key: 'link', header: 'Linked record', render: linkCell },

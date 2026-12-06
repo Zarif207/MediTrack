@@ -91,7 +91,8 @@ async def get_current_user(
     """
     Return the UserProfile for the authenticated Firebase user.
 
-    - Provisions a 'user'-role profile on first sign-in (no permissions).
+    - Provisions a 'patient'-role profile on first sign-in (own data only; no
+      admin approval needed).
     - Keeps the cached email in step with the verified token.
     - Fills display_name from the token only while the profile has none, so a
       name changed through PATCH /auth/me is not overwritten.
@@ -104,7 +105,7 @@ async def get_current_user(
     if profile is None:
         profile = UserProfile(
             firebase_uid=uid,
-            role="user",
+            role="patient",
             display_name=(token_name or None),
             email=token_email,
         )

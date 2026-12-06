@@ -76,7 +76,7 @@ export function visibleSections(authState) {
 }
 
 export const ROLE_LABELS = {
-  user: 'Awaiting access',
+  user: 'No access (legacy)',
   patient: 'Patient',
   doctor: 'Doctor',
   pharmacist: 'Pharmacist',

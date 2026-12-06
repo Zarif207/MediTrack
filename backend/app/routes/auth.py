@@ -4,7 +4,7 @@ Auth / user-profile routes.
 Authenticated (any role):
     POST  /auth/register                 — create or return the caller's profile.
                                            The UID and email come from the verified
-                                           ID token; new profiles get role 'user'.
+                                           ID token; new profiles get role 'patient'.
     GET   /auth/me                       — the caller's profile and permissions.
     POST  /auth/me/refresh               — same as GET /auth/me (kept for clients).
     PATCH /auth/me                       — change the caller's display name only.
@@ -15,12 +15,13 @@ Authenticated (any role):
 
 Admin only (users:manage):
     GET   /auth/users                    — list all profiles.
-    PATCH /auth/users/{uid}/role         — set a user's role ("Approve as patient" sets 'patient').
+    PATCH /auth/users/{uid}/role         — set a user's role (staff roles are given here).
     PATCH /auth/users/{uid}/link-doctor  — link/unlink an account and a doctor record.
     GET   /auth/users/{uid}/avatar       — a user's profile picture.
 
-Patient files are not linked by an administrator: an approved patient creates
-their own file with POST /patients/me, which links it to their account.
+Every new account is a patient straight away. Patient files are not linked by an
+administrator: the patient creates their own file with POST /patients/me, which
+links it to their account.
 """
 import uuid
 from datetime import datetime
@@ -126,7 +127,7 @@ def register(
     if profile is None:
         profile = UserProfile(
             firebase_uid=uid,
-            role="user",
+            role="patient",
             display_name=requested_name or None,
             email=claims.get("email"),
             created_at=datetime.now(),

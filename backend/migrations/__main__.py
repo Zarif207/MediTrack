@@ -8,10 +8,12 @@ Bring the database schema up to date. Run from backend/:
 2. Applies the column and constraint migrations below, in order, for databases
    created before those columns existed. On a current database each is a no-op.
 
-Every step only adds, so this is safe on a new database, an old one, or one
+Every schema step only adds, so this is safe on a new database, an old one, or one
 that is already up to date. appointment_ownership, patient_blood_group_check,
 patient_identity_docs and user_profile_patient_unique check existing data
 first and stop without changing anything if they find rows they cannot migrate.
+user_role_to_patient is the one data step: it moves accounts on the retired
+'user' role to 'patient' (a no-op once none are left).
 """
 from sqlalchemy import inspect
 
@@ -27,6 +29,7 @@ from migrations import (
     patient_identity_docs,
     user_profile_avatar,
     user_profile_patient_unique,
+    user_role_to_patient,
 )
 
 STEPS = (
@@ -38,6 +41,7 @@ STEPS = (
     patient_identity_docs,
     user_profile_patient_unique,
     user_profile_avatar,
+    user_role_to_patient,
 )
 
 

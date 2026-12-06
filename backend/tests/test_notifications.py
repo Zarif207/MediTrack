@@ -49,14 +49,22 @@ def test_profile_provisioned_by_any_first_request_also_notifies(client, db, worl
     assert recipients(db, "signup") == {world.uids["admin"]}
 
 
-def test_approval_notifies_only_that_user(client, db, world):
-    uid = world.uids["user"]
-    client.patch(f"/auth/users/{uid}/role", headers=auth(world.uids["admin"]), json={"role": "patient"})
+def test_becoming_a_patient_sends_no_notice(client, db, world):
+    """Patient is the default role: there is no "account approved" notification."""
+    r = client.patch(f"/auth/users/{world.uids['user']}/role", headers=auth(world.uids["admin"]), json={"role": "patient"})
+    assert r.status_code == 200
+    client.patch(f"/auth/users/{world.uids['doctor']}/role", headers=auth(world.uids["admin"]), json={"role": "patient"})
+    assert rows(db, "role_changed") == []
+
+
+def test_staff_role_change_notifies_only_that_user(client, db, world):
+    uid = world.uids["patient_a"]
+    client.patch(f"/auth/users/{uid}/role", headers=auth(world.uids["admin"]), json={"role": "doctor"})
     notes = rows(db, "role_changed")
     assert [n.recipient_uid for n in notes] == [uid]
-    assert notes[0].section == "/dashboard" and notes[0].link == "/patient/profile"
+    assert notes[0].section == "/dashboard" and "Doctor" in notes[0].body
     # Setting the same role again is not an event.
-    client.patch(f"/auth/users/{uid}/role", headers=auth(world.uids["admin"]), json={"role": "patient"})
+    client.patch(f"/auth/users/{uid}/role", headers=auth(world.uids["admin"]), json={"role": "doctor"})
     assert len(rows(db, "role_changed")) == 1
 
 
@@ -289,7 +297,7 @@ def test_read_all_by_section_and_only_for_the_caller(client, db, world):
     assert client.post("/notifications/read-all", headers=auth(uid), json={"section": "/nope"}).status_code == 422
 
 
-def test_awaiting_access_accounts_can_use_their_notifications(client, db, world):
+def test_legacy_user_role_accounts_can_use_their_notifications(client, db, world):
     uid = world.uids["user"]
     _seed(db, uid, "/dashboard")
     assert client.get("/notifications/unread-counts", headers=auth(uid)).json()["total"] == 1

@@ -55,16 +55,16 @@ def test_firebase_not_configured_is_503(client, monkeypatch):
     assert "FIREBASE" not in r.json()["detail"]
 
 
-def test_first_request_provisions_user_role(client, db, fake_firebase):
+def test_first_request_provisions_patient_role(client, db, fake_firebase):
     fake_firebase["NEW_UID"] = {"email": "new@test.invalid", "name": "New Person"}
     r = client.get("/auth/me", headers=auth("NEW_UID"))
     assert r.status_code == 200
     body = r.json()
-    assert body["role"] == "user"
+    assert body["role"] == "patient"
     assert body["patient_id"] is None
-    assert body["permissions"] == []
+    assert body["permissions"] == []  # patients hold no staff permissions; they see only their own data
     assert body["email"] == "new@test.invalid"
-    assert db.get(UserProfile, "NEW_UID").role == "user"
+    assert db.get(UserProfile, "NEW_UID").role == "patient"
 
 
 def test_register_uses_token_uid_and_ignores_body_identity(client, db, fake_firebase):
@@ -79,7 +79,7 @@ def test_register_uses_token_uid_and_ignores_body_identity(client, db, fake_fire
     assert r.status_code == 201
     body = r.json()
     assert body["firebase_uid"] == "REAL_UID"
-    assert body["role"] == "user"
+    assert body["role"] == "patient"
     assert body["patient_id"] is None
     assert body["email"] == "real@test.invalid"
     db.expire_all()
@@ -99,7 +99,7 @@ def test_register_is_idempotent_and_never_changes_role(client, db):
 def test_register_without_body(client):
     r = client.post("/auth/register", headers=auth("BODYLESS"))
     assert r.status_code == 201
-    assert r.json()["role"] == "user"
+    assert r.json()["role"] == "patient"
 
 
 def test_email_synced_from_token(client, db, fake_firebase):

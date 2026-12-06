@@ -170,15 +170,15 @@ await typeInto('input[autocomplete="new-password"]', PASSWORD)
 await js(`document.querySelectorAll('input[autocomplete="new-password"]')[1].focus()`)
 await send('Input.insertText', { text: PASSWORD })
 await clickText('Create account', 'button')
-await waitFor(`location.pathname === '/dashboard' && ${textOnPage('has not been given access')}`, 'awaiting-access dashboard')
-check(await js(textOnPage('has not been given access')), 'new sign-up lands on "awaiting access" dashboard (role user)')
-check(!(await js(textOnPage('Book appointment'))), 'role "user" has no booking navigation')
+await waitFor(`location.pathname === '/dashboard' && ${textOnPage('Complete your profile')}`, 'patient dashboard')
+check(await js(textOnPage('Complete your profile')), 'new sign-up lands straight on the patient dashboard with "Complete your profile"')
+check(!(await js(textOnPage('has not been given access'))), 'no "awaiting access" screen for a new account')
 const patientUid = await js(`(async () => { const r = await new Promise(res => { const req = indexedDB.open('firebaseLocalStorageDb'); req.onsuccess = () => { const tx = req.result.transaction('firebaseLocalStorage'); const all = tx.objectStore('firebaseLocalStorage').getAll(); all.onsuccess = () => res(all.result) } }); return r[0]?.value?.uid })()`)
 check(Boolean(patientUid), 'Firebase session persisted in the browser')
 
-// 3. Admin assigns the patient role through the API with a real admin token.
-const promote = await api(`/auth/users/${patientUid}/role`, admin.idToken, { method: 'PATCH', body: JSON.stringify({ role: 'patient' }) })
-check(promote.status === 200, `admin assigns patient role (HTTP ${promote.status})`)
+// 3. No admin step: the new account is already a patient.
+const newRole = (await (await api('/auth/users', admin.idToken)).json()).find((u) => u.firebase_uid === patientUid)?.role
+check(newRole === 'patient', `new account is a patient without admin action [${newRole}]`)
 await go('/dashboard')
 await waitFor(textOnPage('Book appointment'), 'patient navigation')
 check(await js(textOnPage('My appointments')) && !(await js(textOnPage('Users & roles'))), 'patient sees patient navigation only')
@@ -239,8 +239,8 @@ check(await js(textOnPage('Dr. ')), 'booking persists after reload')
 
 // 5. Privacy: another patient cannot read it (API with a real token).
 const other = await emuSignUp(`other-${stamp}@example.com`, PASSWORD)
-await api('/auth/register', other.idToken, { method: 'POST', body: '{}' })
-setRole(other.localId, 'patient')
+const otherReg = await (await api('/auth/register', other.idToken, { method: 'POST', body: '{}' })).json()
+check(otherReg.role === 'patient', 'a second new account is also a patient straight away')
 const adminList = await (await api('/appointments/', admin.idToken)).json()
 const mine = adminList.find((a) => a.firebase_uid === patientUid)
 check(Boolean(mine) && mine.patient_id === file.patient_id, "stored against the account UID and the patient's own file")
