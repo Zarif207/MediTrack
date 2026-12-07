@@ -147,7 +147,7 @@ export default function Prescriptions() {
             ) },
             { key: 'date', header: 'Issued', render: (p) => formatDate(p.prescription_date) },
             { key: 'items', header: 'Medicines', render: (p) => p.item_count ?? '—' },
-            { key: 'instructions', header: 'Instructions', hideOnMobile: true, className: 'max-w-sm text-ink-600', render: (p) => truncate(p.instructions, 80) },
+            { key: 'instructions', header: 'Instructions', hideOnMobile: true, hideBelow: 'xl', className: 'max-w-sm text-ink-600', render: (p) => truncate(p.instructions, 80) },
           ]}
           actions={(canWrite || canDelete) ? (p) => (
             <>

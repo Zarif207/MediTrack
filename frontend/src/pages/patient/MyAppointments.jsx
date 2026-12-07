@@ -19,6 +19,7 @@ export function AppointmentRow({ appt, doctor, action, children }) {
   const day = new Date(y, m - 1, d)
   return (
     <li className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:px-5">
+      <div className="flex min-w-0 flex-1 gap-3 sm:gap-4">
       <div className="flex w-14 shrink-0 flex-col items-center rounded-md border border-ink-100 py-1.5 text-center">
         <span className="text-[10.5px] font-medium uppercase tracking-wide text-ink-500">
           {day.toLocaleDateString(undefined, { month: 'short' })}
@@ -35,11 +36,12 @@ export function AppointmentRow({ appt, doctor, action, children }) {
         </p>
         {appt.reason && <p className="mt-1 line-clamp-2 text-[13px] text-ink-500">{appt.reason}</p>}
       </div>
-      <div className="flex items-center gap-3 sm:justify-end">
+      </div>
+      <div className="flex flex-wrap items-center gap-2 pl-[4.25rem] sm:justify-end sm:gap-3 sm:pl-0">
         <StatusBadge value={appt.status} />
         {action}
       </div>
-      {children && <div className="sm:basis-full sm:pl-[4.25rem]">{children}</div>}
+      {children && <div className="sm:basis-full sm:pl-[4.5rem]">{children}</div>}
     </li>
   )
 }

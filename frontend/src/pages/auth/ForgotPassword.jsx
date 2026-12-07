@@ -33,7 +33,7 @@ export default function ForgotPassword() {
 
   return (
     <AuthShell title="Reset your password" subtitle="We’ll email you a link to choose a new password."
-      footer={<Link className="link" to="/auth/sign-in">Back to sign in</Link>}>
+      footer={<Link className="link touch:inline-flex touch:min-h-11 touch:items-center" to="/auth/sign-in">Back to sign in</Link>}>
       {sent ? (
         <Alert tone="success" title="Check your inbox">
           If an account exists for {email}, a reset link is on its way.
@@ -41,7 +41,7 @@ export default function ForgotPassword() {
       ) : (
         <form onSubmit={submit} className="space-y-4" noValidate>
           {error && <Alert>{error}</Alert>}
-          <Input label="Email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!configured} />
+          <Input label="Email" type="email" required autoComplete="email" enterKeyHint="send" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!configured} />
           <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!configured || !email}>Send reset link</Button>
         </form>
       )}

@@ -33,6 +33,58 @@ FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node e2e/run.mjs
 
 Set `E2E_SHOTS=/some/dir` to save screenshots.
 
+## Responsive and touch audit (`responsive.mjs`)
+
+Same four terminals as above, then instead of (or after) `run.mjs`:
+
+```bash
+FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 E2E_SHOTS=/tmp/meditrack-shots node e2e/responsive.mjs
+```
+
+It resets the test DB and emulator, creates one account per role (patient, doctor, pharmacist,
+receptionist, accountant, admin) plus a patient file, two bookings with an image and a PDF attached,
+a medicine, a record, a prescription and a bill. Then, for each viewport — 375×812, 414×896,
+768×1024 and 1024×768 with mobile + touch emulation, and 1280×800 desktop — and for signed-out plus
+every role, it opens every route that role can reach (the public pages, or the role's own sidebar
+links plus profile, notifications and home) and checks:
+
+- no horizontal scroll: `document.documentElement.scrollWidth <= innerWidth`;
+- on touch viewports, every link, button, form control and ARIA widget is at least 44×44 px
+  (inline links inside running text are allowed, as WCAG 2.5.8 does);
+- on phones, no input, select or textarea under 16px (iOS zooms into those);
+- no uncaught page errors; `(pointer: coarse)` really matches on the touch viewports.
+
+Overlays, at every size: the app drawer (opens, moves focus in, traps Tab, locks the page, closes on
+Escape and returns focus to the menu button), an "Add patient" form (submit button on screen,
+full-screen sheet on phones, focus trap, Escape), the notifications panel (fits the screen,
+full-width sheet on phones), the account menu, the attachment viewer (overflow, scroll lock, focus
+trap, a real touch swipe to the next file, an Open/Download card instead of a PDF iframe on touch,
+arrow keys on desktop) and the public mobile menu (scroll lock, Escape).
+
+Screenshots go to `$E2E_SHOTS/<viewport>/<role>/<route>.png`, with a `responsive-report.json` that
+lists every undersized target and small control by page. Narrow a run with
+`E2E_VIEWPORTS=375x812,768x1024` and/or `E2E_ROLES=patient,admin`; `E2E_SKIP_ROUTES=1` runs only
+the overlay checks.
+
+Notes on headless Chrome (macOS):
+
+- The script opens its own tab, keeps it in front and turns on focus emulation. A hidden tab gets no
+  animation frames, so framer-motion enter/exit animations would never finish. Chrome's updater can
+  open `chrome://settings/help` in the test browser at any time and take the foreground.
+- Start Chrome for this suite with flags that do not depend on the display's vsync:
+
+  ```bash
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --remote-debugging-port=9333 \
+    --user-data-dir=/tmp/meditrack-e2e --no-first-run --no-default-browser-check --disable-component-update \
+    --disable-gpu --disable-gpu-vsync --disable-frame-rate-limit \
+    --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows about:blank &
+  ```
+
+- Swipes are sent as touch `PointerEvent`s dispatched on the viewer, because CDP's
+  `Input.dispatchTouchEvent` hangs in headless Chrome. That exercises the app's gesture code, not
+  Chrome's own touch pipeline; pinch zoom is not automated.
+- Key presses are sent as full `keyDown` events (a bare `rawKeyDown` is what CDP examples often use).
+
 ## What it covers (112 checks with fake Stripe, 103 with Stripe off)
 
 Homepage, signed out and signed in: every link and CTA lands on the right route, all photos load with alt text, one h1, no overflow, mobile header and menu. Sign-up through the UI lands straight on the patient dashboard (no admin approval); booking is

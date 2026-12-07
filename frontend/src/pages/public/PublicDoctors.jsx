@@ -9,9 +9,9 @@ import { doctorName, initials, sentenceCase } from '../../utils/format'
 export function PublicPageHeader({ eyebrow, title, children }) {
   return (
     <div className="border-b border-ink-100">
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
+      <div className="mx-auto max-w-6xl px-safe-4 py-10 sm:px-safe-6 sm:py-16">
         <p className="eyebrow">{eyebrow}</p>
-        <h1 className="mt-3 font-serif text-[34px] font-medium leading-tight tracking-[-0.015em] sm:text-[40px]">{title}</h1>
+        <h1 className="mt-3 font-serif text-[clamp(1.9rem,1.5rem+1.9vw,2.5rem)] font-medium leading-tight tracking-[-0.015em]">{title}</h1>
         {children && <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-ink-600">{children}</p>}
       </div>
     </div>
@@ -37,10 +37,10 @@ export default function PublicDoctors() {
       <PublicPageHeader eyebrow="Directory" title="Doctors">
         Doctors you can book online, grouped by department.
       </PublicPageHeader>
-      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+      <div className="mx-auto max-w-6xl px-safe-4 py-10 sm:px-safe-6">
         <div className="mb-6 flex flex-col gap-2.5 sm:flex-row">
           <SearchInput value={search} onChange={setSearch} placeholder="Search by name or specialty" className="sm:w-80" />
-          <select aria-label="Department" value={dept} onChange={(e) => setDept(e.target.value)} className="control h-9 sm:w-56">
+          <select aria-label="Department" value={dept} onChange={(e) => setDept(e.target.value)} className="control h-9 touch:h-11 sm:w-56">
             <option value="">All departments</option>
             {departments.map((d) => <option key={d.department_id} value={d.department_id}>{d.department_name}</option>)}
           </select>

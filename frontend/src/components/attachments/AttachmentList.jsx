@@ -38,7 +38,7 @@ function Thumbnail({ file }) {
   )
 }
 
-const cardButton = 'rounded-md bg-surface/95 p-1.5 text-ink-700 shadow-sm ring-1 ring-ink-200 hover:bg-surface hover:text-ink-900 disabled:opacity-50'
+const cardButton = 'inline-flex items-center justify-center rounded-md bg-surface/95 p-1.5 text-ink-700 shadow-sm ring-1 ring-ink-200 hover:bg-surface hover:text-ink-900 active:bg-ink-100 disabled:opacity-50 touch:h-11 touch:w-11'
 
 export function AttachmentRows({ files, onRemove }) {
   const [error, setError] = useState(null)
@@ -72,7 +72,7 @@ export function AttachmentRows({ files, onRemove }) {
 
   return (
     <div className="space-y-2">
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-3">
+      <ul className="grid grid-cols-2 gap-3 min-[480px]:grid-cols-[repeat(auto-fill,minmax(130px,1fr))]">
         {files.map((f, i) => (
           <li key={f.attachment_id} className="group relative min-w-0">
             <button type="button" onClick={() => setViewing(i)} aria-label={`Open ${f.original_name}`}
@@ -82,16 +82,16 @@ export function AttachmentRows({ files, onRemove }) {
             <div className="absolute right-1.5 top-1.5 flex gap-1">
               <button type="button" className={cardButton} aria-label={`Download ${f.original_name}`}
                 title="Download" disabled={busy === f.attachment_id} onClick={() => save(f)}>
-                <RiDownloadLine aria-hidden size={15} />
+                <RiDownloadLine aria-hidden size={16} />
               </button>
               {onRemove && (
                 <button type="button" className={`${cardButton} hover:text-danger-700`} aria-label={`Remove ${f.original_name}`}
                   title="Remove" disabled={busy === f.attachment_id} onClick={() => remove(f)}>
-                  <RiDeleteBinLine aria-hidden size={15} />
+                  <RiDeleteBinLine aria-hidden size={16} />
                 </button>
               )}
             </div>
-            <p className="mt-1.5 truncate text-[13px] text-ink-900" title={f.original_name}>{f.original_name}</p>
+            <p className="mt-1.5 line-clamp-2 break-all text-[13px] text-ink-900" title={f.original_name}>{f.original_name}</p>
             <p className="text-xs text-ink-500">{formatBytes(f.size_bytes)} · {formatDate(f.created_at)}</p>
           </li>
         ))}

@@ -179,7 +179,7 @@ export default function AdminUsers() {
       const removed = u.account_status === 'removed'
       return (
         <button type="button" onClick={() => openDoctorLink(u)} disabled={removed}
-          className="inline-flex items-center gap-1.5 text-[13px] hover:underline disabled:pointer-events-none disabled:opacity-60">
+          className="inline-flex items-center gap-1.5 text-left text-[13px] hover:underline disabled:pointer-events-none disabled:opacity-60 touch:min-h-11 touch:text-sm">
           {u.doctor_id
             ? <><RiLink aria-hidden size={14} className="text-pine-600" />{doctorName(doctorById[u.doctor_id]) || `Doctor #${u.doctor_id}`}</>
             : <Badge tone={removed ? 'neutral' : 'warn'}>No doctor record</Badge>}
@@ -192,7 +192,7 @@ export default function AdminUsers() {
         ? <span className="inline-flex items-center gap-1.5 text-[13px]"><RiCheckLine aria-hidden size={14} className="text-pine-600" />Patient file #{u.patient_id}</span>
         : <Badge tone="neutral">Profile not completed</Badge>
     }
-    return <span className="text-ink-400">—</span>
+    return <span className="text-ink-500">—</span>
   }
 
   const label = (u) => u.display_name || u.email || `${u.firebase_uid.slice(0, 8)}…`
@@ -254,7 +254,7 @@ export default function AdminUsers() {
                   <span className="block text-xs text-ink-500">{u.email ?? 'No email'}</span></span>
               </span>
             ) },
-            { key: 'status', header: 'Status', render: (u) => {
+            { key: 'status', header: 'Status', badge: true, render: (u) => {
               const [tone, text] = STATUS[u.account_status] ?? STATUS.active
               return (
                 <span className="block">
@@ -268,13 +268,13 @@ export default function AdminUsers() {
             { key: 'role', header: 'Role', render: (u) => (
               <select aria-label={`Role for ${label(u)}`} value={u.role} disabled={isMe(u) || u.account_status === 'removed'}
                 onChange={(e) => { setActionError(null); setRoleChange({ user: u, role: e.target.value }) }}
-                className="control h-8 w-40 py-1 text-[13px]">
+                className="control h-8 w-40 py-1 touch:h-11 touch:w-full touch:min-w-40">
                 {!ROLES.includes(u.role) && <option value={u.role} disabled>{ROLE_LABELS[u.role] ?? u.role}</option>}
                 {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
               </select>
             ) },
             { key: 'link', header: 'Linked record', render: linkCell },
-            { key: 'created', header: 'Joined', hideOnMobile: true, render: (u) => formatDate(u.created_at) },
+            { key: 'created', header: 'Joined', hideOnMobile: true, hideBelow: 'xl', render: (u) => formatDate(u.created_at) },
           ]}
         />
       </Panel>

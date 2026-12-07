@@ -25,10 +25,17 @@ export function Field({ label, hint, error, required, children, className = '' }
   )
 }
 
-export function Input({ label, hint, error, required, className, ...props }) {
+// Keyboard defaults per field type; anything passed explicitly wins.
+const TYPE_DEFAULTS = {
+  email: { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false, inputMode: 'email' },
+  tel: { inputMode: 'tel' },
+  password: { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false },
+}
+
+export function Input({ label, hint, error, required, className, type = 'text', ...props }) {
   return (
     <Field label={label} hint={hint} error={error} required={required} className={className}>
-      {(a11y) => <input className="control h-9" {...a11y} {...props} />}
+      {(a11y) => <input type={type} className="control h-9 touch:h-11" {...TYPE_DEFAULTS[type]} {...a11y} {...props} />}
     </Field>
   )
 }
@@ -45,7 +52,7 @@ export function Select({ label, hint, error, required, className, children, ...p
   return (
     <Field label={label} hint={hint} error={error} required={required} className={className}>
       {(a11y) => (
-        <select className="control h-9 pr-8" {...a11y} {...props}>
+        <select className="control h-9 pr-8 touch:h-11" {...a11y} {...props}>
           {children}
         </select>
       )}

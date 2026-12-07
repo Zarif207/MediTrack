@@ -6,7 +6,7 @@
  * "Payment complete" once the server reports the bill paid.
  */
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { RiCheckboxCircleFill } from 'react-icons/ri'
 import { paymentsApi } from '../../services/api'
 import Button from '../../components/ui/Button'
@@ -89,16 +89,16 @@ export default function PaymentComplete() {
 
   if (state === 'paid') {
     return (
-      <Panel className="mx-auto mt-6 max-w-lg" bodyClassName="flex flex-col items-center px-6 py-10 text-center">
+      <Panel className="mx-auto mt-2 max-w-lg sm:mt-6" bodyClassName="flex flex-col items-center px-5 py-10 text-center sm:px-6">
         <RiCheckboxCircleFill aria-hidden size={64} className="text-emerald-600" />
         <h1 ref={headingRef} tabIndex={-1} className="mt-3 text-2xl font-semibold focus:outline-none">Payment complete</h1>
         <p className="mt-1 text-sm text-ink-600">Stripe confirmed your payment. Thank you.</p>
-        <dl className="mt-6 grid w-full max-w-xs grid-cols-2 gap-y-2 text-left text-sm">
+        <dl className="mt-6 grid w-full max-w-xs grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-left text-sm">
           <dt className="text-ink-500">Bill</dt><dd className="text-right font-mono">#{status.bill_id}</dd>
           <dt className="text-ink-500">Amount</dt><dd className="text-right font-semibold tabular-nums">{formatCurrency(status.amount)}</dd>
           <dt className="text-ink-500">Paid</dt><dd className="text-right">{formatDateTime(status.paid_at)}</dd>
         </dl>
-        <div className="mt-8 flex flex-wrap justify-center gap-2">
+        <div className="mt-8 flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-center">
           <Button to={billsLink}>View my bills</Button>
           <Button variant="secondary" to="/dashboard">Back to dashboard</Button>
         </div>
@@ -122,7 +122,7 @@ export default function PaymentComplete() {
     <div className="mx-auto mt-6 max-w-lg">
       <h1 ref={headingRef} tabIndex={-1} className="mb-4 text-xl font-semibold focus:outline-none">Payment</h1>
       <Alert tone={tone} title={title}>{body}</Alert>
-      <p className="mt-4 text-sm"><Link className="link" to={billsLink}>Go to my bills</Link></p>
+      <Button className="mt-4 w-full sm:w-auto" variant="secondary" to={billsLink}>Go to my bills</Button>
     </div>
   )
 }

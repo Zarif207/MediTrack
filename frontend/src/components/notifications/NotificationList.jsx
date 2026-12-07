@@ -36,7 +36,7 @@ export default function NotificationList({ items, onChange, onOpen, compact = fa
                 {n.title}{!n.read_at && <span className="sr-only"> (unread)</span>}
               </span>
               <span className={`block text-[13px] text-ink-600 ${compact ? 'line-clamp-2' : ''}`}>{n.body}</span>
-              <span className="mt-0.5 block text-xs text-ink-400">{formatDateTime(n.created_at)}</span>
+              <span className="mt-0.5 block text-xs text-ink-500">{formatDateTime(n.created_at)}</span>
             </span>
           </button>
         </li>

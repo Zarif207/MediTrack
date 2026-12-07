@@ -15,7 +15,7 @@ function NavItem({ to, label, icon: Icon, end, onNavigate, unread }) {
       end={end}
       onClick={onNavigate}
       className={({ isActive }) =>
-        `group flex items-center gap-2.5 rounded-md px-2.5 py-[7px] text-[13.5px] transition-colors ${
+        `group flex items-center gap-2.5 rounded-md px-2.5 py-[7px] text-[13.5px] transition-colors active:bg-ink-100 touch:min-h-11 touch:gap-3 touch:text-[15px] ${
           isActive
             ? 'bg-pine-50 font-medium text-pine-800'
             : 'text-ink-600 hover:bg-ink-50 hover:text-ink-900'
@@ -44,14 +44,14 @@ export default function AppSidebar({ onNavigate }) {
       <div className="flex h-14 shrink-0 items-center px-4">
         <Brand to="/dashboard" />
       </div>
-      <nav aria-label="Main" className="flex-1 space-y-5 overflow-y-auto px-2.5 pb-6 pt-2">
+      <nav aria-label="Main" className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-2.5 pb-6 pt-2">
         {/* Return to the public site, directly above Overview. The session is
             kept: the site header then offers "Open MediTrack" to come back. */}
         <div className="border-b border-ink-100 pb-2.5">
           <Link
             to="/"
             onClick={onNavigate}
-            className="group flex items-center gap-2.5 rounded-md px-2.5 py-[7px] text-[13.5px] text-ink-600 transition-colors hover:bg-ink-50 hover:text-ink-900"
+            className="group flex items-center gap-2.5 rounded-md px-2.5 py-[7px] text-[13.5px] text-ink-600 transition-colors hover:bg-ink-50 hover:text-ink-900 active:bg-ink-100 touch:min-h-11 touch:gap-3 touch:text-[15px]"
           >
             <RiHomeLine aria-hidden size={17} className="text-ink-400 group-hover:text-ink-600" />
             Back to home
@@ -71,7 +71,7 @@ export default function AppSidebar({ onNavigate }) {
         ))}
       </nav>
       <Link to="/profile" onClick={onNavigate}
-        className="flex shrink-0 items-center gap-2.5 border-t border-ink-100 px-4 py-3 hover:bg-ink-50">
+        className="flex shrink-0 items-center gap-2.5 border-t border-ink-100 px-4 py-3 pb-safe-3 hover:bg-ink-50 active:bg-ink-100">
         <Avatar src={auth.avatarUrl} name={name} size="md" />
         <span className="min-w-0">
           <span className="block truncate text-[13px] font-medium text-ink-900">{name}</span>

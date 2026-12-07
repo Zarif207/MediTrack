@@ -114,7 +114,7 @@ export default function Doctors() {
             { key: 'dept', header: 'Department', render: (d) => deptName[d.department_id] ?? `#${d.department_id}` },
             { key: 'phone', header: 'Phone', className: 'whitespace-nowrap', render: (d) => d.phone ?? '—' },
             { key: 'email', header: 'Email', render: (d) => d.email ?? '—' },
-            { key: 'license', header: 'License', hideOnMobile: true, render: (d) => <span className="font-mono text-[13px]">{d.license_number ?? '—'}</span> },
+            { key: 'license', header: 'License', hideOnMobile: true, hideBelow: 'xl', render: (d) => <span className="font-mono text-[13px]">{d.license_number ?? '—'}</span> },
           ]}
           actions={(canWrite || canDelete) ? (d) => (
             <>
@@ -132,12 +132,12 @@ export default function Doctors() {
           {departments.map((d) => <option key={d.department_id} value={d.department_id}>{d.department_name}</option>)}
         </Select>
         <FieldGrid>
-          <Input label="First name" required maxLength={50} {...form.bind('first_name')} />
-          <Input label="Last name" required maxLength={50} {...form.bind('last_name')} />
+          <Input label="First name" required maxLength={50} autoComplete="off" {...form.bind('first_name')} />
+          <Input label="Last name" required maxLength={50} autoComplete="off" {...form.bind('last_name')} />
           <Input label="Specialization" required maxLength={100} {...form.bind('specialization')} />
           <Input label="License number" required maxLength={50} {...form.bind('license_number')} />
-          <Input label="Phone" type="tel" required maxLength={20} {...form.bind('phone')} />
-          <Input label="Email" type="email" required maxLength={150} {...form.bind('email')} />
+          <Input label="Phone" type="tel" required maxLength={20} autoComplete="off" {...form.bind('phone')} />
+          <Input label="Email" type="email" required maxLength={150} autoComplete="off" {...form.bind('email')} />
         </FieldGrid>
       </FormModal>
 

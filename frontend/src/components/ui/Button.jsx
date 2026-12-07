@@ -9,15 +9,16 @@ import Spinner from './Spinner'
 
 const VARIANTS = {
   primary: 'bg-pine-700 text-white hover:bg-pine-800 active:bg-pine-900 border-transparent',
-  secondary: 'bg-surface text-ink-800 border-ink-200 hover:border-ink-300 hover:bg-ink-50',
-  ghost: 'bg-transparent text-ink-700 border-transparent hover:bg-ink-100',
-  danger: 'bg-danger-600 text-white hover:bg-danger-700 border-transparent',
+  secondary: 'bg-surface text-ink-800 border-ink-200 hover:border-ink-300 hover:bg-ink-50 active:bg-ink-100',
+  ghost: 'bg-transparent text-ink-700 border-transparent hover:bg-ink-100 active:bg-ink-200',
+  danger: 'bg-danger-600 text-white hover:bg-danger-700 active:bg-danger-700 border-transparent',
 }
 
+// On touch screens every size is at least 44px tall; mouse layouts keep their density.
 const SIZES = {
-  sm: 'h-8 px-3 text-[13px] gap-1.5',
-  md: 'h-9 px-3.5 text-sm gap-2',
-  lg: 'h-11 px-5 text-[15px] gap-2',
+  sm: 'h-8 px-3 text-[13px] gap-1.5 touch:h-11 touch:px-3.5 touch:text-sm',
+  md: 'h-9 px-3.5 text-sm gap-2 touch:h-11 touch:px-4 touch:text-[15px]',
+  lg: 'h-11 px-5 text-[15px] gap-2 touch:h-12',
 }
 
 export default function Button({
@@ -33,7 +34,8 @@ export default function Button({
   ...props
 }) {
   const cls = `inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md border font-medium
-    transition-colors duration-100 disabled:pointer-events-none disabled:opacity-50
+    transition-[color,background-color,border-color,transform] duration-100 motion-safe:active:scale-[0.98]
+    disabled:pointer-events-none disabled:opacity-50
     ${VARIANTS[variant]} ${SIZES[size]} ${className}`
   const content = (
     <>
@@ -62,7 +64,7 @@ export function IconButton({ icon: Icon, label, tone = 'default', className = ''
       type="button"
       aria-label={label}
       title={label}
-      className={`inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors ${tones[tone]} ${className}`}
+      className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors active:bg-ink-200 touch:h-11 touch:w-11 ${tones[tone]} ${className}`}
       {...props}
     >
       <Icon aria-hidden size={17} />

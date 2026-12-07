@@ -21,7 +21,7 @@ export default function About() {
         management systems project. It is a demonstration, not a real healthcare provider — do not use it for
         medical care, and do not enter real patient information.
       </PublicPageHeader>
-      <div className="mx-auto grid max-w-6xl gap-12 px-4 py-12 sm:px-6 lg:grid-cols-2">
+      <div className="mx-auto grid max-w-6xl gap-12 px-safe-4 py-10 sm:px-safe-6 sm:py-12 lg:grid-cols-2">
         <section>
           <h2 className="text-base font-semibold">How it is built</h2>
           <div className="mt-3 space-y-3 text-[14.5px] leading-relaxed text-ink-700">

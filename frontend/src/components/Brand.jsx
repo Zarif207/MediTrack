@@ -12,7 +12,7 @@ export function BrandMark({ size = 26 }) {
 
 export default function Brand({ to = '/', tone = 'dark' }) {
   return (
-    <Link to={to} className="inline-flex items-center gap-2.5" aria-label="MediTrack home">
+    <Link to={to} className="inline-flex shrink-0 items-center gap-2.5 rounded-md touch:min-h-11" aria-label="MediTrack home">
       <BrandMark />
       <span className={`text-[15px] font-semibold tracking-[-0.01em] ${tone === 'light' ? 'text-white' : 'text-ink-900'}`}>
         MediTrack

@@ -64,10 +64,10 @@ export default function SignUp() {
       <form onSubmit={submit} className="space-y-4" noValidate>
         {!configured && <Alert tone="warn" title="Sign-up is not configured">Add the VITE_FIREBASE_* values to frontend/.env.</Alert>}
         {error && <Alert>{error}</Alert>}
-        <Input label="Full name" required autoComplete="name" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} disabled={!configured || !!busy} />
-        <Input label="Email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!configured || !!busy} />
-        <PasswordInput autoComplete="new-password" hint="At least 8 characters." value={password} onChange={(e) => setPassword(e.target.value)} disabled={!configured || !!busy} />
-        <PasswordInput label="Confirm password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} disabled={!configured || !!busy} />
+        <Input label="Full name" required autoComplete="name" autoCapitalize="words" enterKeyHint="next" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} disabled={!configured || !!busy} />
+        <Input label="Email" type="email" required autoComplete="email" enterKeyHint="next" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!configured || !!busy} />
+        <PasswordInput autoComplete="new-password" enterKeyHint="next" hint="At least 8 characters." value={password} onChange={(e) => setPassword(e.target.value)} disabled={!configured || !!busy} />
+        <PasswordInput label="Confirm password" autoComplete="new-password" enterKeyHint="go" value={confirm} onChange={(e) => setConfirm(e.target.value)} disabled={!configured || !!busy} />
         <Button type="submit" size="lg" className="w-full" loading={busy === 'email'} disabled={!configured || (!!busy && busy !== 'email')}>Create account</Button>
       </form>
       <SocialSignIn busy={busy} disabled={!configured} onSelect={social} />

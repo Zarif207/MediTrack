@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* Touch screens (phones, tablets): bigger targets and 16px controls. Mouse and
+   trackpad layouts keep their density. */
+@custom-variant touch (@media (pointer: coarse));
+
 /*
  * MediTrack design tokens
  *
@@ -63,6 +67,10 @@
   --radius-md: 6px;
   --radius-lg: 8px;
 
+  /* Fluid headings: no awkward wraps at 360px, unchanged on desktop. */
+  --text-title: clamp(1.25rem, 1.08rem + 0.75vw, 1.375rem);
+  --text-title--line-height: 1.25;
+
   --shadow-float: 0 1px 2px rgb(24 27 24 / 0.06), 0 8px 24px -6px rgb(24 27 24 / 0.16);
 }
 
@@ -70,6 +78,19 @@
   html {
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Phones: body copy set in text-sm reads at 15px instead of 14px. */
+  @media (max-width: 39.99rem) {
+    :root {
+      --text-sm: 0.9375rem;
+      --text-sm--line-height: 1.45;
+    }
+  }
+
+  a, button, summary, label, [role="button"] {
+    touch-action: manipulation;
   }
 
   body {
@@ -100,12 +121,30 @@
 @layer components {
   /* Shared control surface for inputs, selects and textareas. */
   .control {
-    @apply w-full rounded-md border border-ink-200 bg-surface px-3 py-2 text-sm text-ink-900
-      placeholder:text-ink-400 transition-colors duration-100
+    @apply w-full rounded-md border border-ink-200 bg-surface px-3 py-2 text-base text-ink-900
+      placeholder:text-ink-500 transition-colors duration-100
       hover:border-ink-300
       focus:border-pine-500 focus:outline-none focus:ring-2 focus:ring-pine-100
       disabled:cursor-not-allowed disabled:bg-ink-50 disabled:text-ink-500;
   }
+
+  /* 16px stops iOS zooming into a focused field. Only a fine pointer on a
+     wider screen (a desktop) gets the denser 14px. */
+  @media (min-width: 40rem) and (pointer: fine) {
+    .control { font-size: var(--text-sm); line-height: var(--text-sm--line-height); }
+  }
+
+  /* Native date/time pickers: full width, left aligned, same height as text inputs. */
+  .control[type="date"], .control[type="time"] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+    display: block;
+  }
+  .control::-webkit-date-and-time-value { text-align: left; }
+
+  /* Keep a focused field clear of the sticky header and the on-screen keyboard. */
+  .control { scroll-margin-block: 5rem 7rem; }
 
   .control[aria-invalid="true"] {
     @apply border-danger-600 focus:ring-danger-50;
@@ -120,6 +159,18 @@
       hover:decoration-pine-600;
   }
 }
+
+/* Safe areas (notches, home indicator, rounded corners). With a number they
+   never go below that spacing step: pb-safe-4 = max(1rem, inset). */
+@utility pt-safe { padding-top: env(safe-area-inset-top); }
+@utility pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+@utility pt-safe-* { padding-top: max(--spacing(--value(number)), env(safe-area-inset-top)); }
+@utility pb-safe-* { padding-bottom: max(--spacing(--value(number)), env(safe-area-inset-bottom)); }
+@utility px-safe-* {
+  padding-left: max(--spacing(--value(number)), env(safe-area-inset-left));
+  padding-right: max(--spacing(--value(number)), env(safe-area-inset-right));
+}
+@utility pl-safe-* { padding-left: max(--spacing(--value(number)), env(safe-area-inset-left)); }
 
 /* A row or card the user was sent to (e.g. ?highlight=<bill id>): emerald, fading out. */
 @keyframes row-flash {

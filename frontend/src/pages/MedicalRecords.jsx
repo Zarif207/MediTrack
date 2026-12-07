@@ -111,7 +111,7 @@ export default function MedicalRecords() {
             ) },
             { key: 'record_date', header: 'Recorded', render: (r) => formatDate(r.record_date) },
             { key: 'diagnosis', header: 'Diagnosis', className: 'max-w-xs', render: (r) => <span className="line-clamp-2">{r.diagnosis || '—'}</span> },
-            { key: 'symptoms', header: 'Symptoms', hideOnMobile: true, className: 'max-w-xs text-ink-600', render: (r) => <span className="line-clamp-2">{r.symptoms || '—'}</span> },
+            { key: 'symptoms', header: 'Symptoms', hideOnMobile: true, hideBelow: 'xl', className: 'max-w-xs text-ink-600', render: (r) => <span className="line-clamp-2">{r.symptoms || '—'}</span> },
           ]}
           actions={(canWrite || canDelete) ? (r) => (
             <>

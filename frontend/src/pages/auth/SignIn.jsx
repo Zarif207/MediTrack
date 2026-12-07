@@ -15,9 +15,11 @@ export function PasswordInput({ label = 'Password', autoComplete, hint, ...props
     <Field label={label} required hint={hint}>
       {(a11y) => (
         <div className="relative">
-          <input type={shown ? 'text' : 'password'} autoComplete={autoComplete} className="control h-9 pr-10" {...a11y} {...props} />
+          <input type={shown ? 'text' : 'password'} autoComplete={autoComplete} autoCapitalize="none" autoCorrect="off" spellCheck={false}
+            className="control h-9 pr-10 touch:h-11 touch:pr-12" {...a11y} {...props} />
           <button type="button" onClick={() => setShown((v) => !v)} aria-label={shown ? 'Hide password' : 'Show password'}
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-ink-500 hover:text-ink-900">
+            className="absolute right-1.5 top-1/2 inline-flex -translate-y-1/2 items-center justify-center rounded-md p-1.5 text-ink-500 hover:text-ink-900
+              touch:right-0 touch:h-11 touch:w-11">
             {shown ? <RiEyeOffLine aria-hidden size={17} /> : <RiEyeLine aria-hidden size={17} />}
           </button>
         </div>
@@ -89,10 +91,10 @@ export default function SignIn() {
           </Alert>
         )}
         {shownError && <Alert>{shownError}</Alert>}
-        <Input label="Email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!configured || !!busy} />
-        <PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} disabled={!configured || !!busy} />
+        <Input label="Email" type="email" required autoComplete="email" enterKeyHint="next" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!configured || !!busy} />
+        <PasswordInput autoComplete="current-password" enterKeyHint="go" value={password} onChange={(e) => setPassword(e.target.value)} disabled={!configured || !!busy} />
         <div className="flex justify-end">
-          <Link to="/auth/forgot-password" className="text-[13px] text-ink-600 hover:text-ink-900">Forgot password?</Link>
+          <Link to="/auth/forgot-password" className="text-[13px] text-ink-600 hover:text-ink-900 touch:-my-3 touch:inline-flex touch:min-h-11 touch:items-center touch:text-sm">Forgot password?</Link>
         </div>
         <Button type="submit" size="lg" className="w-full" loading={busy === 'email'}
           disabled={!configured || !email || !password || (!!busy && busy !== 'email')}>Sign in</Button>

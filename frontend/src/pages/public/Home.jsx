@@ -148,7 +148,7 @@ function Eyebrow({ children, tone = 'dark' }) {
   )
 }
 
-const btnBase = 'inline-flex items-center justify-center gap-2 rounded-full px-6 h-12 text-[15px] font-medium transition-all duration-200 focus-visible:outline-offset-4'
+const btnBase = 'inline-flex items-center justify-center gap-2 rounded-full px-6 h-12 text-[15px] font-medium transition-all duration-200 focus-visible:outline-offset-4 motion-safe:active:scale-[0.98]'
 const btnPrimary = `${btnBase} bg-pine-800 text-white hover:bg-pine-900 hover:shadow-[0_8px_24px_-8px_rgb(16_44_37/0.5)]`
 const btnSecondary = `${btnBase} border border-ink-200 bg-surface text-ink-900 hover:border-ink-300 hover:bg-cream-50`
 
@@ -168,7 +168,7 @@ function Hero() {
         <div className="lg:col-span-6 lg:pt-6">
           <motion.div {...rise(0)}><Eyebrow>Hospital appointments · patient portal</Eyebrow></motion.div>
           <motion.h1 {...rise(0.05)} id="hero-title"
-            className="mt-6 font-serif text-[2.6rem] font-medium leading-[1.04] tracking-[-0.025em] text-ink-900 sm:text-[3.4rem] lg:text-[4rem]">
+            className="mt-6 font-serif text-[clamp(2.3rem,1.55rem+3.6vw,4rem)] font-medium leading-[1.04] tracking-[-0.025em] text-ink-900">
             Your hospital visit,{' '}
             <span className="relative inline-block italic text-pine-800">
               booked in minutes
@@ -212,7 +212,7 @@ function Hero() {
                 className="aspect-square rounded-2xl border-[5px] border-paper shadow-[0_18px_40px_-20px_rgb(16_44_37/0.5)]"
               />
             </div>
-            <div className="absolute -right-2 top-8 w-[14.5rem] rounded-2xl border border-ink-100 bg-surface/95 p-4 shadow-float sm:-right-6 lg:-right-10 lg:top-14">
+            <div className="absolute -right-1 top-6 w-[min(14.5rem,70%)] rounded-2xl border border-ink-100 bg-surface/95 p-4 shadow-float sm:-right-6 lg:-right-10 lg:top-14">
               <div className="flex items-center gap-3">
                 <span className="flex h-9 w-9 items-center justify-center rounded-full bg-mint-100 text-pine-700">
                   <RiCalendarCheckLine aria-hidden size={18} />
@@ -254,7 +254,7 @@ function Departments({ departments, doctors, loading, error }) {
       <Reveal className="mb-12 grid gap-6 lg:grid-cols-12 lg:items-end">
         <div className="lg:col-span-7">
           <Eyebrow>Departments</Eyebrow>
-          <h2 id="care-title" className="mt-4 font-serif text-[2.1rem] font-medium leading-[1.1] tracking-[-0.02em] sm:text-[2.6rem]">
+          <h2 id="care-title" className="mt-4 font-serif text-[clamp(1.85rem,1.45rem+1.9vw,2.6rem)] font-medium leading-[1.1] tracking-[-0.02em]">
             Start with the care you need.
           </h2>
         </div>
@@ -285,7 +285,7 @@ function Departments({ departments, doctors, loading, error }) {
                     department{departments.length === 1 ? '' : 's'} · {doctors.length} doctor{doctors.length === 1 ? '' : 's'} you can book online
                   </p>
                 </div>
-                <Link to="/public/departments" className="relative mt-8 inline-flex items-center gap-2 self-start rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-white ring-1 ring-white/20 transition-colors hover:bg-white/20">
+                <Link to="/public/departments" className="relative mt-8 inline-flex items-center gap-2 self-start rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-white ring-1 ring-white/20 transition-colors hover:bg-white/20 active:bg-white/25 touch:min-h-11 touch:px-5">
                   Browse all departments <RiArrowRightLine aria-hidden size={16} />
                 </Link>
               </div>
@@ -342,7 +342,7 @@ function WhyMediTrack() {
         <div className="lg:col-span-7 lg:pl-10">
           <Reveal>
             <Eyebrow>Why MediTrack</Eyebrow>
-            <h2 id="why-title" className="mt-4 font-serif text-[2.1rem] font-medium leading-[1.1] tracking-[-0.02em] sm:text-[2.6rem]">
+            <h2 id="why-title" className="mt-4 font-serif text-[clamp(1.85rem,1.45rem+1.9vw,2.6rem)] font-medium leading-[1.1] tracking-[-0.02em]">
               Less waiting on the phone. <span className="italic text-pine-800">More clarity</span> about your care.
             </h2>
           </Reveal>
@@ -434,11 +434,11 @@ function Doctors({ doctors, departments }) {
       <Reveal className="mb-10 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <Eyebrow>Doctors</Eyebrow>
-          <h2 id="doctors-title" className="mt-4 font-serif text-[2.1rem] font-medium leading-[1.1] tracking-[-0.02em] sm:text-[2.6rem]">
+          <h2 id="doctors-title" className="mt-4 font-serif text-[clamp(1.85rem,1.45rem+1.9vw,2.6rem)] font-medium leading-[1.1] tracking-[-0.02em]">
             The people you can book.
           </h2>
         </div>
-        <Link to="/public/doctors" className="group inline-flex items-center gap-1.5 text-[15px] font-medium text-pine-800">
+        <Link to="/public/doctors" className="group inline-flex items-center gap-1.5 self-start text-[15px] font-medium text-pine-800 touch:min-h-11">
           Full directory <RiArrowRightLine aria-hidden size={17} className="transition-transform group-hover:translate-x-0.5" />
         </Link>
       </Reveal>
@@ -471,21 +471,21 @@ function Questions() {
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-20 sm:px-6 lg:grid-cols-12 lg:py-24">
         <Reveal className="lg:col-span-4">
           <Eyebrow>Questions</Eyebrow>
-          <h2 id="faq-title" className="mt-4 font-serif text-[2.1rem] font-medium leading-[1.1] tracking-[-0.02em]">Before you book.</h2>
+          <h2 id="faq-title" className="mt-4 font-serif text-[clamp(1.85rem,1.6rem+1.2vw,2.1rem)] font-medium leading-[1.1] tracking-[-0.02em]">Before you book.</h2>
           <p className="mt-4 text-[15px] leading-relaxed text-ink-600">
             Straight answers about how booking, records and privacy work in MediTrack.
           </p>
         </Reveal>
         <div className="divide-y divide-ink-200/70 border-y border-ink-200/70 lg:col-span-8">
           {FAQ.map(([q, a]) => (
-            <details key={q} className="group py-5">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-6 rounded-md text-[16.5px] font-medium text-ink-900 [&::-webkit-details-marker]:hidden">
+            <details key={q} className="group py-5 touch:py-3">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-md text-[16.5px] font-medium text-ink-900 sm:gap-6 touch:min-h-14 touch:py-1 [&::-webkit-details-marker]:hidden">
                 {q}
                 <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-ink-200 text-ink-500 transition-all group-open:rotate-45 group-open:border-pine-600 group-open:text-pine-700">
                   <RiAddLine size={17} />
                 </span>
               </summary>
-              <p className="mt-3 max-w-2xl pr-12 text-[15px] leading-relaxed text-ink-600">{a}</p>
+              <p className="mt-3 max-w-2xl pb-2 text-[15px] leading-relaxed text-ink-600 sm:pr-12">{a}</p>
             </details>
           ))}
         </div>
@@ -503,7 +503,7 @@ function ClosingCta() {
         <div className="grid overflow-hidden rounded-[2rem] bg-mint-100 lg:grid-cols-12">
           <div className="relative flex flex-col justify-center px-7 py-12 sm:px-12 lg:col-span-7 lg:py-16">
             <PlusField className="absolute -left-4 -top-4 text-mint-200" />
-            <h2 id="cta-title" className="relative font-serif text-[2.3rem] font-medium leading-[1.06] tracking-[-0.02em] text-ink-900 sm:text-[3rem]">
+            <h2 id="cta-title" className="relative font-serif text-[clamp(2rem,1.5rem+2.4vw,3rem)] font-medium leading-[1.06] tracking-[-0.02em] text-ink-900">
               Ready when <span className="italic text-pine-800">you are.</span>
             </h2>
             <p className="relative mt-5 max-w-md text-[16px] leading-relaxed text-ink-700">

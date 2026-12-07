@@ -190,7 +190,7 @@ export default function PrescriptionItems() {
             ) },
             { key: 'dosage', header: 'Dosage' },
             { key: 'frequency', header: 'Frequency' },
-            { key: 'duration', header: 'Duration' },
+            { key: 'duration', header: 'Duration', hideBelow: 'xl' },
             { key: 'quantity', header: 'Qty', align: 'right' },
           ]}
           actions={(canWrite || canDelete) ? (i) => (
@@ -223,7 +223,7 @@ export default function PrescriptionItems() {
           <Input label="Dosage" required maxLength={50} placeholder="e.g. 1 tablet" {...form.bind('dosage')} />
           <Input label="Frequency" required maxLength={100} placeholder="e.g. Twice daily after meals" {...form.bind('frequency')} />
           <Input label="Duration" required maxLength={50} placeholder="e.g. 7 days" {...form.bind('duration')} />
-          <Input label="Quantity" required inputMode="numeric"
+          <Input label="Quantity" required inputMode="numeric" pattern="[0-9]*" autoComplete="off"
             hint={editingMedicine ? `${editingMedicine.stock_quantity} more in stock` : undefined}
             {...form.bind('quantity')} error={form.errors.quantity ?? editingShort ?? undefined} />
         </FieldGrid>

@@ -35,8 +35,8 @@ export default function SocialSignIn({ busy, disabled, onSelect }) {
         {BUTTONS.map(({ id, label, Icon }) => (
           <button key={id} type="button" onClick={() => onSelect(id)} disabled={disabled || !!busy}
             aria-busy={busy === id || undefined}
-            className="inline-flex h-11 w-full items-center justify-center gap-2.5 rounded-md border border-ink-200 bg-surface px-5
-              text-[15px] font-medium text-ink-800 transition-colors duration-100 hover:border-ink-300 hover:bg-ink-50
+            className="inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-md border border-ink-200 bg-surface px-5
+              text-[15px] font-medium text-ink-800 transition-colors duration-100 hover:border-ink-300 hover:bg-ink-50 active:bg-ink-100
               disabled:pointer-events-none disabled:opacity-50">
             {busy === id ? <Spinner size="sm" /> : <Icon />}
             {label}

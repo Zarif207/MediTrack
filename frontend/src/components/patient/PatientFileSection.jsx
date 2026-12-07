@@ -109,7 +109,7 @@ export function CreateProfileForm({ onCreated, submitLabel = 'Save profile' }) {
           <option value="">Select…</option>
           {BLOOD_GROUPS.map((b) => <option key={b}>{b}</option>)}
         </Select>
-        <Input label="Emergency contact" type="tel" maxLength={20} hint="Optional phone number" {...form.bind('emergency_contact')} />
+        <Input label="Emergency contact" type="tel" maxLength={20} autoComplete="off" hint="Optional phone number" {...form.bind('emergency_contact')} />
       </FieldGrid>
       <Textarea label="Address" maxLength={500} hint="Optional" autoComplete="street-address" {...form.bind('address')} />
       <p className="text-xs text-ink-500">
@@ -192,8 +192,8 @@ export function EditOwnProfile({ patient, onSaved }) {
         {editing ? (
           <form onSubmit={save} noValidate className="space-y-4 p-4 sm:p-5">
             <Input label="Phone" type="tel" required maxLength={20} autoComplete="tel" {...form.bind('phone')} />
-            <Input label="Emergency contact" type="tel" maxLength={20} hint="Optional phone number" {...form.bind('emergency_contact')} />
-            <Textarea label="Address" maxLength={500} {...form.bind('address')} />
+            <Input label="Emergency contact" type="tel" maxLength={20} autoComplete="off" hint="Optional phone number" {...form.bind('emergency_contact')} />
+            <Textarea label="Address" maxLength={500} autoComplete="street-address" {...form.bind('address')} />
             {missingBlood && (
               <Select label="Blood group" hint="Once saved, only the clinic can change it." {...form.bind('blood_group')}>
                 <option value="">Not recorded</option>

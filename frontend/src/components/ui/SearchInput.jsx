@@ -10,7 +10,11 @@ export default function SearchInput({ value, onChange, placeholder = 'Search', l
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="control h-9 pl-9"
+        enterKeyHint="search"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        className="control h-9 pl-9 touch:h-11"
       />
     </div>
   )

@@ -149,7 +149,7 @@ export default function Patients() {
             { key: 'gender', header: 'Gender' },
             { key: 'phone', header: 'Phone', className: 'whitespace-nowrap' },
             { key: 'blood_group', header: 'Blood group', render: (p) => p.blood_group ?? '—' },
-            { key: 'registered_at', header: 'Registered', hideOnMobile: true, render: (p) => formatDate(p.registered_at) },
+            { key: 'registered_at', header: 'Registered', hideOnMobile: true, hideBelow: 'xl', render: (p) => formatDate(p.registered_at) },
           ]}
           actions={(canWrite || canDelete) ? (p) => (
             <>
@@ -166,7 +166,7 @@ export default function Patients() {
         <FieldGrid>
           <Input label="First name" required maxLength={50} autoComplete="off" {...form.bind('first_name')} />
           <Input label="Last name" required maxLength={50} autoComplete="off" {...form.bind('last_name')} />
-          <Input label="Date of birth" type="date" required max={todayISO()} {...form.bind('date_of_birth')} onChange={changeDob} />
+          <Input label="Date of birth" type="date" required autoComplete="off" max={todayISO()} {...form.bind('date_of_birth')} onChange={changeDob} />
           {dobGroup === 'adult' && (
             <Input label="NID" required inputMode="numeric" autoComplete="off" maxLength={17}
               hint="National ID: 10, 13 or 17 digits" {...form.bind('nid')} />
@@ -180,15 +180,15 @@ export default function Patients() {
             {GENDERS.map((g) => <option key={g}>{g}</option>)}
             {form.values.gender && !GENDERS.includes(form.values.gender) && <option>{form.values.gender}</option>}
           </Select>
-          <Input label="Phone" type="tel" required maxLength={20} {...form.bind('phone')} />
-          <Input label="Email" type="email" maxLength={150} {...form.bind('email')} />
+          <Input label="Phone" type="tel" required maxLength={20} autoComplete="off" {...form.bind('phone')} />
+          <Input label="Email" type="email" maxLength={150} autoComplete="off" {...form.bind('email')} />
           <Select label="Blood group" required={bloodGroupRequired} {...form.bind('blood_group')}>
             {(!bloodGroupRequired || !form.values.blood_group) && <option value="">{bloodGroupRequired ? 'Select…' : 'Not recorded'}</option>}
             {BLOOD_GROUPS.map((b) => <option key={b}>{b}</option>)}
           </Select>
-          <Input label="Emergency contact" type="tel" maxLength={20} hint="Phone number" {...form.bind('emergency_contact')} />
+          <Input label="Emergency contact" type="tel" maxLength={20} autoComplete="off" hint="Phone number" {...form.bind('emergency_contact')} />
         </FieldGrid>
-        <Textarea label="Address" maxLength={500} {...form.bind('address')} />
+        <Textarea label="Address" maxLength={500} autoComplete="off" {...form.bind('address')} />
       </FormModal>
 
       <Modal open={!!viewing} onClose={() => setViewing(null)} title={viewing ? fullName(viewing) : ''}

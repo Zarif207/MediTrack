@@ -6,7 +6,7 @@ export default function LegalPage({ eyebrow, title, intro, sections }) {
   return (
     <>
       <PublicPageHeader eyebrow={eyebrow} title={title}>{intro}</PublicPageHeader>
-      <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+      <div className="mx-auto max-w-3xl px-safe-4 py-10 sm:px-safe-6 sm:py-12">
         <div className="space-y-9">
           {sections.map(({ heading, body }) => (
             <section key={heading}>

@@ -49,8 +49,8 @@ export default function FilePicker({ files, onChange, max }) {
               <span className="min-w-0 flex-1 truncate">{file.name}</span>
               <span className="text-xs tabular-nums text-ink-500">{formatBytes(file.size)}</span>
               <button type="button" aria-label={`Remove ${file.name}`} onClick={() => onChange(files.filter((f) => f.key !== key))}
-                className="rounded p-1 text-ink-400 hover:bg-ink-50 hover:text-ink-700">
-                <RiCloseLine aria-hidden size={16} />
+                className="-my-1 -mr-1.5 inline-flex shrink-0 items-center justify-center rounded p-1 text-ink-500 hover:bg-ink-50 hover:text-ink-700 active:bg-ink-100 touch:-my-2 touch:-mr-2.5 touch:h-11 touch:w-11">
+                <RiCloseLine aria-hidden size={18} />
               </button>
             </li>
           ))}

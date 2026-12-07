@@ -56,7 +56,7 @@ export default function MedicineRows({
               <Input label="Dosage" required maxLength={50} placeholder="e.g. 1 tablet" {...bind('dosage')} />
               <Input label="Frequency" required maxLength={100} placeholder="e.g. Twice daily after meals" {...bind('frequency')} />
               <Input label="Duration" required maxLength={50} placeholder="e.g. 7 days" {...bind('duration')} />
-              <Input label="Quantity" required inputMode="numeric" {...bind('quantity')} />
+              <Input label="Quantity" required inputMode="numeric" pattern="[0-9]*" autoComplete="off" {...bind('quantity')} />
             </FieldGrid>
           </div>
         )

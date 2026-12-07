@@ -39,7 +39,7 @@ export default function BookingEntry() {
   return (
     <>
       <PublicPageHeader eyebrow="Appointments" title="Book an appointment" />
-      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+      <div className="mx-auto max-w-6xl px-safe-4 py-10 sm:px-safe-6">
         <div className="max-w-xl text-[15px] leading-relaxed text-ink-700">{body}</div>
       </div>
     </>

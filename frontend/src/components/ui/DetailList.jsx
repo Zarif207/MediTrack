@@ -6,7 +6,7 @@ export default function DetailList({ items, columns = 1 }) {
         <div key={label} className="border-b border-ink-100 py-2.5 last:border-0">
           <dt className="text-xs text-ink-500">{label}</dt>
           <dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-ink-900">
-            {value === null || value === undefined || value === '' ? <span className="text-ink-400">—</span> : value}
+            {value === null || value === undefined || value === '' ? <span className="text-ink-500">—</span> : value}
           </dd>
         </div>
       ))}

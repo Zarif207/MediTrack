@@ -6,10 +6,17 @@
  * as is. `page` (1-based), `pageSize` and `onPageChange(page)` drive the pager,
  * and `refreshing` dims the current rows while the next page loads.
  *
- * columns: [{ key, header, render?(row), align?: 'right', className?, primary?: bool, hideOnMobile?: bool }]
- * On screens narrower than `md` each row renders as a compact card (primary
- * column as the heading, other columns as label/value pairs), so wide tables
- * never force the page to scroll sideways.
+ * columns: [{ key, header, render?(row), align?: 'right', className?, primary?: bool,
+ *            hideOnMobile?: bool, badge?: bool, hideBelow?: 'lg' | 'xl' }]
+ * On screens narrower than `md` each row renders as a card: the primary column
+ * is the heading, a `badge` column (e.g. status) sits beside it, the others are
+ * label/value pairs that wrap rather than truncate, and the row actions get a
+ * row of full-size touch buttons. With `onRowClick` the whole card is the tap
+ * target. `hideOnMobile` leaves a column out of the cards.
+ *
+ * Tablets (768–1279px: the drawer at 768, the sidebar at 1024) have about
+ * 720px for the table, so low-priority columns can drop out with `hideBelow`
+ * ('xl' = shown from 1280px). They are still in the row's detail view.
  *
  * highlightKey (optional): the rowKey of a row to bring into view and flash
  * once, e.g. the bill a payment return page sent the user to.
@@ -24,7 +31,8 @@ function cell(col, row) {
   return col.render ? col.render(row) : (row[col.key] ?? '—')
 }
 
-const pagerButton = 'rounded-md p-1.5 hover:bg-ink-100 disabled:pointer-events-none disabled:opacity-40'
+const pagerButton = 'inline-flex items-center justify-center rounded-md p-1.5 hover:bg-ink-100 active:bg-ink-200 disabled:pointer-events-none disabled:opacity-40 touch:h-11 touch:w-11'
+const HIDE_BELOW = { lg: 'hidden lg:table-cell', xl: 'hidden xl:table-cell' }
 
 /** "Showing 26–50 of 312" with first / previous / next / last. `page` is 0-based here. */
 function Pager({ page, pageSize, total, onChange, busy }) {
@@ -36,7 +44,7 @@ function Pager({ page, pageSize, total, onChange, busy }) {
   const first = page <= 0
   const last = page >= pages - 1
   return (
-    <nav aria-label="Pagination" className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-100 px-4 py-2.5 text-xs text-ink-500 sm:px-5">
+    <nav aria-label="Pagination" className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-ink-100 px-4 py-2.5 text-xs text-ink-500 min-[420px]:justify-between sm:px-5 touch:py-1.5">
       <span aria-live="polite">
         Showing <span className="tabular-nums">{from}–{to}</span> of <span className="tabular-nums">{total.toLocaleString()}</span>
       </span>
@@ -114,7 +122,9 @@ export default function DataTable({
   const visible = server ? rows : rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
   const dim = server && (refreshing || loading)
   const primary = columns.find((c) => c.primary) ?? columns[0]
-  const secondary = columns.filter((c) => c !== primary && !c.hideOnMobile)
+  const badges = columns.filter((c) => c !== primary && c.badge && !c.hideOnMobile)
+  const secondary = columns.filter((c) => c !== primary && !c.badge && !c.hideOnMobile)
+  const hide = (c) => HIDE_BELOW[c.hideBelow] ?? ''
 
   return (
     <div ref={rootRef} aria-busy={dim || undefined}>
@@ -126,7 +136,7 @@ export default function DataTable({
             <tr className="border-b border-ink-100">
               {columns.map((c) => (
                 <th key={c.key} scope="col"
-                  className={`whitespace-nowrap px-4 py-2.5 text-xs font-medium text-ink-500 first:pl-5 last:pr-5 ${c.align === 'right' ? 'text-right' : ''}`}>
+                  className={`whitespace-nowrap px-4 py-2.5 text-xs font-medium text-ink-500 first:pl-5 last:pr-5 ${c.align === 'right' ? 'text-right' : ''} ${hide(c)}`}>
                   {c.header}
                 </th>
               ))}
@@ -139,7 +149,7 @@ export default function DataTable({
                 className={`align-top ${onRowClick ? 'cursor-pointer hover:bg-ink-50' : ''} ${flash(row)}`}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}>
                 {columns.map((c) => (
-                  <td key={c.key} className={`px-4 py-3 first:pl-5 last:pr-5 ${c.align === 'right' ? 'text-right tabular-nums' : ''} ${c.className ?? ''}`}>
+                  <td key={c.key} className={`px-4 py-3 first:pl-5 last:pr-5 ${c.align === 'right' ? 'text-right tabular-nums' : ''} ${hide(c)} ${c.className ?? ''}`}>
                     {cell(c, row)}
                   </td>
                 ))}
@@ -157,22 +167,37 @@ export default function DataTable({
       {/* Phone cards */}
       <ul className={`divide-y divide-ink-100 transition-opacity md:hidden ${dim ? 'opacity-60' : ''}`}>
         {visible.map((row) => (
-          <li key={rowKey(row)} data-row-key={rowKey(row)} className={`px-4 py-3.5 ${flash(row)}`}>
+          <li key={rowKey(row)} data-row-key={rowKey(row)}
+            className={`relative px-4 py-3.5 ${onRowClick ? 'active:bg-ink-50' : ''} ${flash(row)}`}>
             <div className="flex items-start justify-between gap-3">
-              <button type="button" disabled={!onRowClick} onClick={onRowClick ? () => onRowClick(row) : undefined}
-                className="min-w-0 text-left text-sm font-medium text-ink-900 disabled:cursor-default">
-                {cell(primary, row)}
-              </button>
-              {actions && <div className="-mr-2 -mt-1 flex shrink-0">{actions(row)}</div>}
-            </div>
-            <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5">
-              {secondary.map((c) => (
-                <div key={c.key} className="min-w-0">
-                  <dt className="text-[11px] text-ink-500">{c.header}</dt>
-                  <dd className="truncate text-[13px] text-ink-800">{cell(c, row)}</dd>
+              {onRowClick ? (
+                // The title button stretches over the whole card, so any tap on it opens the row.
+                <button type="button" onClick={() => onRowClick(row)}
+                  className="min-w-0 text-left text-[15px] font-medium leading-snug text-ink-900 [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-pine-500">
+                  {cell(primary, row)}
+                </button>
+              ) : (
+                <div className="min-w-0 text-[15px] font-medium leading-snug text-ink-900 [overflow-wrap:anywhere]">{cell(primary, row)}</div>
+              )}
+              {badges.length > 0 && (
+                <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
+                  {badges.map((c) => <div key={c.key} aria-label={c.header}>{cell(c, row)}</div>)}
                 </div>
-              ))}
-            </dl>
+              )}
+            </div>
+            {secondary.length > 0 && (
+              <dl className="pointer-events-none mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 [&_a]:pointer-events-auto [&_a]:relative [&_button]:pointer-events-auto [&_button]:relative [&_select]:pointer-events-auto [&_select]:relative">
+                {secondary.map((c) => (
+                  <div key={c.key} className="min-w-0">
+                    <dt className="text-xs text-ink-500">{c.header}</dt>
+                    <dd className="text-sm text-ink-800 [overflow-wrap:anywhere]">{cell(c, row)}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {actions && (
+              <div className="relative -mb-1.5 -mr-2 mt-2 flex flex-wrap justify-end gap-1">{actions(row)}</div>
+            )}
           </li>
         ))}
       </ul>

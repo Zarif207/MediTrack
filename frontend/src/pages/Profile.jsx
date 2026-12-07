@@ -42,7 +42,7 @@ export default function Profile() {
         </Panel>
         <Panel title="Display name" bodyClassName="p-4 sm:p-5">
           <form onSubmit={save} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <Input label="Name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} className="flex-1" />
+            <Input label="Name" value={name} maxLength={200} autoComplete="name" autoCapitalize="words" enterKeyHint="done" onChange={(e) => setName(e.target.value)} className="flex-1" />
             <Button type="submit" loading={busy} disabled={name === (profile?.display_name ?? '')}>Save</Button>
           </form>
           {error && <div className="mt-3"><Alert>{error}</Alert></div>}

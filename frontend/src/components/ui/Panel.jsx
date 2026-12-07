@@ -8,7 +8,7 @@ export default function Panel({ title, description, actions, children, className
             {title && <h2 className="text-sm font-semibold text-ink-900">{title}</h2>}
             {description && <p className="mt-0.5 text-xs text-ink-500">{description}</p>}
           </div>
-          {actions && <div className="flex items-center gap-2">{actions}</div>}
+          {actions && <div className="flex items-center gap-2 touch:-my-2.5 touch:[&>a]:inline-flex touch:[&>a]:min-h-11 touch:[&>a]:items-center">{actions}</div>}
         </header>
       )}
       <div className={bodyClassName}>{children}</div>

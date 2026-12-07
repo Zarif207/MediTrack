@@ -14,16 +14,17 @@ export default function PageHeader({ title, description, actions, breadcrumbs })
               {breadcrumbs.map((b, i) => (
                 <li key={b.label} className="flex items-center gap-1">
                   {i > 0 && <RiArrowRightSLine aria-hidden size={14} className="text-ink-300" />}
-                  {b.to ? <Link to={b.to} className="hover:text-ink-900">{b.label}</Link> : <span aria-current="page">{b.label}</span>}
+                  {b.to ? <Link to={b.to} className="hover:text-ink-900 touch:inline-flex touch:min-h-11 touch:items-center">{b.label}</Link> : <span aria-current="page">{b.label}</span>}
                 </li>
               ))}
             </ol>
           </nav>
         )}
-        <h1 className="text-xl font-semibold tracking-[-0.01em] sm:text-[22px]">{title}</h1>
+        <h1 className="text-[length:var(--text-title)] font-semibold leading-tight tracking-[-0.01em] [overflow-wrap:anywhere] sm:text-[22px]">{title}</h1>
         {description && <p className="mt-1 max-w-2xl text-sm text-ink-500">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {/* Phones: actions sit under the title, full width. */}
+      {actions && <div className="flex flex-wrap items-center gap-2 max-sm:[&>*]:flex-1">{actions}</div>}
     </div>
   )
 }

@@ -10,7 +10,7 @@ export default function Toolbar({ children, count }) {
 
 export function FilterSelect({ label, value, onChange, children }) {
   return (
-    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="control h-9 sm:w-auto sm:min-w-[9rem]">
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="control h-9 touch:h-11 sm:w-auto sm:min-w-[9rem]">
       {children}
     </select>
   )

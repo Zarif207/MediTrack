@@ -124,8 +124,8 @@ export default function Medicines() {
       <Panel>
         <Toolbar count={!list.loading && !list.error ? plural(list.total, 'medicine') : undefined}>
           <SearchInput value={search} onChange={setSearch} placeholder="Name, generic name or manufacturer" className="sm:w-80" />
-          <label className="flex items-center gap-2 text-[13px] text-ink-700">
-            <input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} className="accent-pine-700" />
+          <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-700 touch:min-h-11 touch:gap-3 touch:text-[15px]">
+            <input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} className="h-4 w-4 accent-pine-700 touch:h-5 touch:w-5" />
             Low stock only
           </label>
         </Toolbar>
@@ -138,7 +138,7 @@ export default function Medicines() {
                 <span className="block text-xs text-ink-500">{m.generic_name}</span></span>
             ) },
             { key: 'form', header: 'Form', render: (m) => `${m.dosage_form} · ${m.strength}` },
-            { key: 'manufacturer', header: 'Manufacturer', hideOnMobile: true },
+            { key: 'manufacturer', header: 'Manufacturer', hideOnMobile: true, hideBelow: 'xl' },
             { key: 'unit_price', header: 'Unit price', align: 'right', render: (m) => formatCurrency(m.unit_price) },
             { key: 'stock', header: 'Stock', align: 'right', render: (m) => <StockBadge medicine={m} /> },
           ]}
@@ -165,7 +165,7 @@ export default function Medicines() {
           </Select>
           <Input label="Strength" required maxLength={50} placeholder="e.g. 500 mg" {...form.bind('strength')} />
           <Input label="Manufacturer" required maxLength={150} {...form.bind('manufacturer')} />
-          <Input label="Unit price" required inputMode="decimal" {...form.bind('unit_price')} />
+          <Input label="Unit price" required inputMode="decimal" autoComplete="off" {...form.bind('unit_price')} />
           {editing === 'new' && (
             <Input label="Units in stock" required inputMode="numeric" hint="Opening stock. Later changes use Restock." {...form.bind('stock_quantity')} />
           )}

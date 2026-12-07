@@ -233,8 +233,8 @@ export default function Appointments() {
             ) },
             { key: 'patient', header: 'Patient', render: (a) => <PatientCell appt={a} /> },
             { key: 'doctor', header: 'Doctor', render: (a) => (doctorById[a.doctor_id] ? doctorName(doctorById[a.doctor_id]) : `#${a.doctor_id}`) },
-            { key: 'status', header: 'Status', render: (a) => <StatusBadge value={a.status} /> },
-            { key: 'reason', header: 'Reason', hideOnMobile: true, className: 'max-w-[16rem] text-ink-600', render: (a) => <span className="line-clamp-2">{a.reason || '—'}</span> },
+            { key: 'status', header: 'Status', badge: true, render: (a) => <StatusBadge value={a.status} /> },
+            { key: 'reason', header: 'Reason', hideOnMobile: true, hideBelow: 'xl', className: 'max-w-[16rem] text-ink-600', render: (a) => <span className="line-clamp-2">{a.reason || '—'}</span> },
           ]}
           actions={(canWrite || canDelete) ? (a) => (
             <>

@@ -119,11 +119,11 @@ export default function Bills() {
       <PaymentReturnNotice onConfirmed={reload} />
       {summary && <PendingReminder summary={summary} />}
       {totals.data && (totals.data.count > 0 || status || search) && (
-        <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {Object.entries(STATUSES).map(([k, label]) => (
-            <div key={k} className="rounded-lg border border-ink-100 bg-surface px-4 py-3.5">
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {Object.entries(STATUSES).map(([k, label], i) => (
+            <div key={k} className={`min-w-0 rounded-lg border border-ink-100 bg-surface px-4 py-3.5 ${i === 0 ? 'col-span-2 sm:col-span-1' : ''}`}>
               <p className="text-xs text-ink-500">{label}{status || search ? ' (filtered)' : ''}</p>
-              <p className="mt-1 text-xl font-semibold tabular-nums">{formatCurrency(totals.data[k] ?? 0)}</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums [overflow-wrap:anywhere]">{formatCurrency(totals.data[k] ?? 0)}</p>
             </div>
           ))}
         </div>
@@ -152,8 +152,8 @@ export default function Bills() {
                 <span className="block text-xs text-ink-500">Bill #{b.bill_id} · appt #{b.appointment_id}</span></span>
             ) },
             { key: 'issued', header: 'Issued', render: (b) => formatDate(b.issued_at) },
-            { key: 'status', header: 'Status', render: (b) => <StatusBadge type="payment" value={b.payment_status} /> },
-            { key: 'method', header: 'Method', hideOnMobile: true, render: (b) => b.payment_method ?? '—' },
+            { key: 'status', header: 'Status', badge: true, render: (b) => <StatusBadge type="payment" value={b.payment_status} /> },
+            { key: 'method', header: 'Method', hideOnMobile: true, hideBelow: 'xl', render: (b) => b.payment_method ?? '—' },
             { key: 'amount', header: 'Amount', align: 'right', render: (b) => <span className="font-medium">{formatCurrency(b.amount)}</span> },
           ]}
           actions={(canWrite || canDelete) ? (b) => (
@@ -181,7 +181,7 @@ export default function Bills() {
           </FieldGrid>
         )}
         <FieldGrid>
-          <Input label="Amount" required inputMode="decimal" {...form.bind('amount')} />
+          <Input label="Amount" required inputMode="decimal" autoComplete="off" {...form.bind('amount')} />
           <Select label="Payment status" {...form.bind('payment_status')}>
             {Object.entries(STATUSES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </Select>

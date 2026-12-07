@@ -68,7 +68,7 @@ function SlotGrid({ doctorId, date, value, onChange, refreshKey }) {
     return <p className="rounded-md bg-ink-50 px-3 py-3 text-sm text-ink-600">No open times on this date. Try another day.</p>
   }
   return (
-    <div role="radiogroup" aria-label="Available times" className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+    <div role="radiogroup" aria-label="Available times" className="grid grid-cols-3 gap-2 min-[480px]:grid-cols-4 lg:grid-cols-6 touch:gap-2.5">
       {all.map((slot) => {
         const free = available.has(slot)
         const selected = value === slot
@@ -80,11 +80,11 @@ function SlotGrid({ doctorId, date, value, onChange, refreshKey }) {
             aria-checked={selected}
             disabled={!free}
             onClick={() => onChange(slot)}
-            className={`h-9 rounded-md border text-[13px] tabular-nums transition-colors ${
+            className={`h-9 rounded-md border text-[13px] tabular-nums transition-colors touch:h-11 touch:text-[15px] ${
               selected
                 ? 'border-pine-700 bg-pine-700 font-medium text-white'
                 : free
-                  ? 'border-ink-200 bg-surface text-ink-800 hover:border-pine-400 hover:bg-pine-50'
+                  ? 'border-ink-200 bg-surface text-ink-800 hover:border-pine-400 hover:bg-pine-50 active:bg-pine-100'
                   : 'cursor-not-allowed border-transparent bg-ink-50 text-ink-300 line-through'
             }`}
           >
@@ -233,7 +233,7 @@ function BookingForm() {
             <p className="text-xs text-ink-500">Your booking is confirmed even if a file fails to upload.</p>
           </div>
         )}
-        <div className="mt-6 flex flex-wrap gap-2">
+        <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           <Button to="/appointments">View my appointments</Button>
           <Button variant="secondary" onClick={reset}>Book another</Button>
         </div>
@@ -268,13 +268,13 @@ function BookingForm() {
                     const checked = doctorId === String(d.doctor_id)
                     return (
                       <label key={d.doctor_id}
-                        className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 transition-colors ${
+                        className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 transition-colors touch:min-h-14 touch:py-3 ${
                           checked ? 'border-pine-600 bg-pine-50' : 'border-ink-200 hover:border-ink-300'}`}>
                         <input type="radio" name="doctor" value={d.doctor_id} checked={checked}
-                          onChange={(e) => setDoctorId(e.target.value)} className="mt-1 accent-pine-700" />
+                          onChange={(e) => setDoctorId(e.target.value)} className="mt-1 h-4 w-4 shrink-0 accent-pine-700 touch:mt-0.5 touch:h-5 touch:w-5" />
                         <span className="min-w-0">
                           <span className="block text-sm font-medium text-ink-900">{doctorName(d)}</span>
-                          <span className="block truncate text-xs text-ink-500">
+                          <span className="block text-xs text-ink-500">
                             {sentenceCase(d.specialization)}
                             {deptName[d.department_id] && deptName[d.department_id].toLowerCase() !== d.specialization.toLowerCase()
                               ? ` · ${deptName[d.department_id]}` : ''}
@@ -291,7 +291,7 @@ function BookingForm() {
             <Panel bodyClassName="space-y-4 p-4 sm:p-5">
               <StepLabel n={2}>Pick a date and time</StepLabel>
               <Input label="Date" type="date" required value={date} min={todayISO()} max={todayISO(MAX_DAYS_AHEAD)}
-                onChange={(e) => setDate(e.target.value)} className="max-w-xs" />
+                onChange={(e) => setDate(e.target.value)} className="sm:max-w-xs" />
               <div ref={slotsRef} className="scroll-mt-24 space-y-3">
                 {slotTaken && (
                   <Alert tone="warn" title="That time is no longer available" onDismiss={() => setSlotTaken(null)}>
@@ -329,7 +329,7 @@ function BookingForm() {
                   </p>
                 ) : (
                   <Input label={doc.label} required inputMode="numeric" autoComplete="off" maxLength={17}
-                    value={docNumber} error={docError} className="max-w-xs"
+                    value={docNumber} error={docError} className="sm:max-w-xs"
                     onChange={(e) => { setDocNumber(e.target.value); setDocError(null) }}
                     hint={`${doc.hint}. Saved to your profile with this booking; after that only the clinic can change it.`} />
                 )}
@@ -337,7 +337,27 @@ function BookingForm() {
             )}
           </div>
 
-          <aside className="lg:sticky lg:top-20 lg:self-start">
+          {/* Phones and tablets: the summary and Confirm stay on screen in a bar at the bottom. */}
+          <div className="sticky bottom-0 z-10 -mx-4 border-t border-ink-100 bg-surface/95 px-4 pt-3 pb-safe-3 shadow-[0_-8px_24px_-12px_rgb(24_27_24/0.18)] backdrop-blur-sm sm:-mx-6 sm:px-6 lg:hidden">
+            {error && <div className="mb-3"><Alert>{error.message}</Alert></div>}
+            <div className="flex items-center gap-3">
+              <p className="min-w-0 flex-1 text-sm leading-snug" aria-live="polite">
+                {doctor && date && slot ? (
+                  <>
+                    <span className="block truncate font-medium text-ink-900">{doctorName(doctor)}</span>
+                    <span className="block truncate text-ink-600">{formatDate(date, { weekday: 'short' })} · {formatTime(slot)}</span>
+                  </>
+                ) : (
+                  <span className="text-ink-600">{!doctorId ? 'Choose a doctor' : !date ? 'Pick a date' : 'Pick an open time'} to continue</span>
+                )}
+              </p>
+              <Button type="submit" size="lg" className="shrink-0" loading={submitting} disabled={!doctorId || !date || !slot}>
+                Confirm<span className="hidden min-[400px]:inline">&nbsp;booking</span>
+              </Button>
+            </div>
+          </div>
+
+          <aside className="hidden lg:sticky lg:top-20 lg:block lg:self-start">
             <Panel title="Summary" bodyClassName="space-y-4 p-4">
               <DetailList items={[
                 ['Doctor', doctor ? doctorName(doctor) : null],

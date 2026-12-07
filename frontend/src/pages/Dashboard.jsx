@@ -29,20 +29,20 @@ function firstName(profile) {
   return (profile?.display_name || profile?.email?.split('@')[0] || '').split(' ')[0]
 }
 
-function Figure({ label, value, to, note }) {
+function Figure({ label, value, to, note, className = '' }) {
   const body = (
     <>
       <p className="text-xs text-ink-500">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums tracking-[-0.01em]">{value}</p>
+      <p className="mt-1 text-[clamp(1.25rem,1.1rem+0.8vw,1.5rem)] font-semibold tabular-nums tracking-[-0.01em] [overflow-wrap:anywhere]">{value}</p>
       {note && <p className="mt-0.5 text-xs text-ink-500">{note}</p>}
     </>
   )
   return to ? (
-    <Link to={to} className="block rounded-lg border border-ink-100 bg-surface px-4 py-3.5 transition-colors hover:border-ink-200">
+    <Link to={to} className={`block min-w-0 rounded-lg border border-ink-100 bg-surface px-4 py-3.5 transition-colors hover:border-ink-200 active:bg-ink-50 ${className}`}>
       {body}
     </Link>
   ) : (
-    <div className="rounded-lg border border-ink-100 bg-surface px-4 py-3.5">{body}</div>
+    <div className={`min-w-0 rounded-lg border border-ink-100 bg-surface px-4 py-3.5 ${className}`}>{body}</div>
   )
 }
 
@@ -97,11 +97,11 @@ function PatientDashboard() {
       <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="eyebrow">{formatDate(todayISO(), { weekday: 'long' })}</p>
-          <h1 className="mt-1 text-xl font-semibold sm:text-[22px]">
+          <h1 className="mt-1 text-[length:var(--text-title)] font-semibold leading-tight sm:text-[22px]">
             {greeting()}{firstName(profile) ? `, ${firstName(profile)}` : ''}
           </h1>
         </div>
-        {hasFile && <Button size="lg" icon={RiCalendarScheduleLine} to="/patient/book-appointment">Book an appointment</Button>}
+        {hasFile && <Button size="lg" icon={RiCalendarScheduleLine} to="/patient/book-appointment" className="w-full sm:w-auto">Book an appointment</Button>}
       </div>
 
       {!hasFile && <CompleteProfileCard />}
@@ -197,7 +197,7 @@ function StaffDashboard() {
     <>
       <div className="mb-8">
         <p className="eyebrow">{formatDate(today, { weekday: 'long' })} · {ROLE_LABELS[role]}</p>
-        <h1 className="mt-1 text-xl font-semibold sm:text-[22px]">
+        <h1 className="mt-1 text-[length:var(--text-title)] font-semibold leading-tight sm:text-[22px]">
           {greeting()}{firstName(profile) ? `, ${firstName(profile)}` : ''}
         </h1>
       </div>
@@ -213,8 +213,9 @@ function StaffDashboard() {
             </Alert>
           )}
           {figures.length > 0 && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {figures.map((f) => <Figure key={f.label} {...f} />)}
+            // Two per row on phones and tablets; with an odd count the first spans the row, so none is left alone.
+            <div className={`grid grid-cols-2 gap-3 ${figures.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
+              {figures.map((f, i) => <Figure key={f.label} {...f} className={figures.length % 2 && i === 0 ? 'col-span-2 lg:col-span-1' : ''} />)}
             </div>
           )}
 
