@@ -255,6 +255,8 @@ export const attachmentsApi = {
   upload: (appointmentId, file, onProgress) =>
     upload('POST', `/appointments/${appointmentId}/attachments`, file, onProgress),
   download: (attachmentId) => download(`/attachments/${attachmentId}/download`),
+  /** Same file and access rules, served with Content-Disposition: inline for the in-app viewer. */
+  view: (attachmentId) => download(`/attachments/${attachmentId}/download?inline=1`),
   remove: (attachmentId) => del(`/attachments/${attachmentId}`),
 }
 export const notificationsApi = {

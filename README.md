@@ -103,7 +103,7 @@ their doctor record there; until then they see no appointments or clinical data.
 
 1. A new account signs up and is a patient straight away (role `patient`, no admin approval); admins get a
    "New patient account" notification.
-2. The patient opens **My profile** (`/patient/profile`) and completes it once: name, date of birth,
+2. The patient opens **My profile** (`/profile`, section *Patient file*) and completes it once: name, date of birth,
    gender, phone, blood group, and an NID (18 and over) or birth certificate number (under 18). This creates
    the patient's own file (`POST /patients/me`); booking is refused with `409` until it exists.
    Blood group and identity numbers cannot be changed by the patient once saved (reception can).

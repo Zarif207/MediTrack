@@ -77,3 +77,5 @@ class PaymentStatusResponse(BaseModel):
     bill_id: int
     bill_status: str
     payment_status: str
+    amount: Decimal
+    paid_at: datetime | None = None

@@ -4,7 +4,7 @@ Files a patient attaches to their appointment (previous reports, prescriptions, 
   POST   /appointments/{id}/attachments   the patient who owns the appointment, while it is
                                           scheduled/confirmed; one file per request, at most 5
   GET    /appointments/{id}/attachments   owner patient, the appointment's doctor, admin
-  GET    /attachments/{id}/download       same as list
+  GET    /attachments/{id}/download       same as list; ?inline=1 asks the browser to display it
   DELETE /attachments/{id}                owner patient while scheduled/confirmed, or admin
 
 Everyone else gets 404, as elsewhere in the API, so ids cannot be probed.
@@ -66,9 +66,10 @@ def _attachment_for(db: Session, user: UserProfile, attachment_id: int) -> Appoi
     return attachment
 
 
-def _content_disposition(name: str) -> str:
+def _content_disposition(name: str, inline: bool = False) -> str:
     ascii_name = name.encode("ascii", "replace").decode().replace("?", "_").replace('"', "_")
-    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"
+    kind = "inline" if inline else "attachment"
+    return f"{kind}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"
 
 
 @router.post(
@@ -126,7 +127,13 @@ def list_attachments(appointment_id: IdPath, current_user: CurrentUser, db: Sess
 
 
 @router.get("/attachments/{attachment_id}/download")
-def download_attachment(attachment_id: IdPath, current_user: CurrentUser, db: Session = Depends(get_db)):
+def download_attachment(
+    attachment_id: IdPath,
+    current_user: CurrentUser,
+    inline: bool = False,
+    db: Session = Depends(get_db),
+):
+    """`inline=1` only changes Content-Disposition (for the in-app viewer); access rules are identical."""
     attachment = _attachment_for(db, current_user, attachment_id)
     try:
         data, _ = get_storage().get(attachment.storage_path)
@@ -138,7 +145,7 @@ def download_attachment(attachment_id: IdPath, current_user: CurrentUser, db: Se
         # The type recorded at upload, which was decided by the file's content.
         media_type=attachment.content_type,
         headers={
-            "Content-Disposition": _content_disposition(attachment.original_name),
+            "Content-Disposition": _content_disposition(attachment.original_name, inline),
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
         },

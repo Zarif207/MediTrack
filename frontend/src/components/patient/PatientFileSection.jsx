@@ -1,26 +1,27 @@
 /**
- * The patient's own patient file — /patient/profile
+ * The patient's own patient file, shown on /profile (id="patient-file").
  *
- * Before the file exists: the one-time "Complete your profile" form
- * (POST /patients/me). It creates the file, links it to this account, and
- * unlocks booking. Afterwards: the file, with contact details editable
- * (PATCH /patients/me). Name and date of birth are changed by staff; blood
- * group, NID and birth certificate can be filled in only while empty.
+ * Before the file exists: the one-time profile form (POST /patients/me). It
+ * creates the file, links it to this account, and unlocks booking. Afterwards:
+ * the file, with contact details editable (PATCH /patients/me). Name and date
+ * of birth are changed by staff; blood group, NID and birth certificate can be
+ * filled in only while empty.
+ *
+ * CreateProfileForm is also used by Book appointment when the patient has no file.
  */
-import { useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
-import { RiPencilLine, RiUserHeartLine } from 'react-icons/ri'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router'
+import { RiCalendarScheduleLine, RiPencilLine, RiUserHeartLine } from 'react-icons/ri'
 import { patientsApi } from '../../services/api'
 import { useAsync } from '../../hooks/useAsync'
 import { blankToNull, useForm } from '../../hooks/useForm'
 import { useAuth } from '../../context/useAuth'
-import { useToast } from '../../components/ui/useToast'
-import PageHeader from '../../components/ui/PageHeader'
-import Panel from '../../components/ui/Panel'
-import Button from '../../components/ui/Button'
-import DetailList from '../../components/ui/DetailList'
-import { FieldGrid, Input, Select, Textarea } from '../../components/ui/Field'
-import { Alert, ErrorState, LoadingState } from '../../components/ui/States'
+import { useToast } from '../ui/useToast'
+import Panel from '../ui/Panel'
+import Button from '../ui/Button'
+import DetailList from '../ui/DetailList'
+import { FieldGrid, Input, Select, Textarea } from '../ui/Field'
+import { Alert, ErrorState, LoadingState } from '../ui/States'
 import { calcAge, formatDate, todayISO } from '../../utils/format'
 import { BIRTH_CERT_PATTERN, NID_PATTERN, ageGroup, maskIdNumber } from '../../utils/identity'
 import { BLOOD_GROUPS, GENDERS, PHONE, validatePatient } from '../../utils/patientForm'
@@ -120,7 +121,7 @@ export function CreateProfileForm({ onCreated, submitLabel = 'Save profile' }) {
   )
 }
 
-function EditOwnProfile({ patient, onSaved }) {
+export function EditOwnProfile({ patient, onSaved }) {
   const { notify } = useToast()
   const missingBlood = !patient.blood_group
   const group = ageGroup(patient.date_of_birth)
@@ -170,14 +171,13 @@ function EditOwnProfile({ patient, onSaved }) {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <div className="grid gap-6 md:grid-cols-2">
       <Panel title="Your details" description="To correct your name or date of birth, ask reception.">
         <div className="px-4 py-2 sm:px-5">
           <DetailList items={[
             ['Name', `${patient.first_name} ${patient.last_name}`],
             ['Date of birth', `${formatDate(patient.date_of_birth)} (age ${calcAge(patient.date_of_birth)})`],
             ['Gender', patient.gender],
-            ['Email', patient.email],
             group === 'adult' && ['NID', patient.nid ? maskIdNumber(patient.nid) : null],
             ['Birth certificate number', patient.birth_certificate_no ? maskIdNumber(patient.birth_certificate_no) : null],
             ['Blood group', patient.blood_group],
@@ -224,35 +224,54 @@ function EditOwnProfile({ patient, onSaved }) {
   )
 }
 
-export default function CompleteProfile() {
-  const navigate = useNavigate()
+export const PATIENT_FILE_ID = 'patient-file'
+
+/** The patient-file part of /profile. Scrolls into view when the URL ends in #patient-file. */
+export default function PatientFileSection() {
   const { profile } = useAuth()
+  const { notify } = useToast()
+  const { hash } = useLocation()
+  const ref = useRef(null)
   const hasFile = profile?.patient_id != null
   const file = useAsync(() => (hasFile ? patientsApi.me() : Promise.resolve(null)), [hasFile])
+  const ready = !file.loading
 
+  useEffect(() => {
+    if (hash !== `#${PATIENT_FILE_ID}` || !ready) return undefined
+    const frame = requestAnimationFrame(() => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    return () => cancelAnimationFrame(frame)
+  }, [hash, ready])
+
+  let content
   if (!hasFile) {
-    return (
-      <>
-        <PageHeader title="Complete your profile"
-          description="We need a few details once to open your patient file. After that you can book appointments." />
-        <Panel className="max-w-3xl" bodyClassName="p-4 sm:p-6">
-          <CreateProfileForm submitLabel="Save and continue to booking"
-            onCreated={() => navigate('/patient/book-appointment')} />
-        </Panel>
-      </>
+    content = (
+      <Panel title="Complete your patient file"
+        description="We need a few details once to open your patient file. After that you can book appointments."
+        bodyClassName="p-4 sm:p-6">
+        <CreateProfileForm submitLabel="Save my patient file"
+          onCreated={() => notify('Patient file saved. You can now book appointments.')} />
+      </Panel>
     )
+  } else if (file.loading) {
+    content = <Panel><LoadingState /></Panel>
+  } else if (file.error) {
+    content = <Panel><ErrorState error={file.error} onRetry={file.reload} title="Your patient file could not be loaded" /></Panel>
+  } else if (file.data) {
+    content = <EditOwnProfile patient={file.data} onSaved={file.reload} />
+  } else {
+    content = <Panel><p className="flex items-center gap-2 p-5 text-sm text-ink-600"><RiUserHeartLine aria-hidden />No patient file found.</p></Panel>
   }
 
   return (
-    <>
-      <PageHeader title="My profile" description="Your patient file at the clinic." />
-      {file.loading ? <LoadingState /> : file.error ? (
-        <ErrorState error={file.error} onRetry={file.reload} title="Your profile could not be loaded" />
-      ) : file.data ? (
-        <EditOwnProfile patient={file.data} onSaved={file.reload} />
-      ) : (
-        <Panel><p className="flex items-center gap-2 p-5 text-sm text-ink-600"><RiUserHeartLine aria-hidden />No profile found.</p></Panel>
-      )}
-    </>
+    <section id={PATIENT_FILE_ID} ref={ref} aria-labelledby="patient-file-heading" className="scroll-mt-20 space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 id="patient-file-heading" className="text-base font-semibold">Patient file</h2>
+          <p className="text-sm text-ink-500">Your record at the clinic.</p>
+        </div>
+        {hasFile && <Button size="sm" variant="secondary" icon={RiCalendarScheduleLine} to="/patient/book-appointment">Book appointment</Button>}
+      </div>
+      {content}
+    </section>
   )
 }

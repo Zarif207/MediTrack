@@ -60,4 +60,6 @@ def checkout_status(
     if payment is None or (is_patient(current_user) and not owns_appointment(current_user, payment.bill.appointment)):
         raise not_found("Payment")
     payment = payment_service.reconcile_session(db, payment)
-    return {"bill_id": payment.bill_id, "bill_status": payment.bill.payment_status, "payment_status": payment.status}
+    bill = payment.bill
+    return {"bill_id": payment.bill_id, "bill_status": bill.payment_status, "payment_status": payment.status,
+            "amount": bill.amount, "paid_at": bill.paid_at}

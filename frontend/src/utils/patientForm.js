@@ -1,6 +1,6 @@
 /**
  * Patient file form rules shared by staff (Patients.jsx) and patients
- * completing their own profile (patient/CompleteProfile.jsx). They mirror
+ * completing their own profile (components/patient/PatientFileSection.jsx). They mirror
  * app/schemas/patient.py on the server.
  */
 import { identityErrors } from './identity'

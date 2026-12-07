@@ -18,6 +18,7 @@ import { FieldGrid, Input, Select } from '../components/ui/Field'
 import { EmptyState } from '../components/ui/States'
 import { FullyPaid, PendingPayments, PendingReminder } from '../components/billing/BillingGroups'
 import PaymentReturnNotice from '../components/billing/PaymentReturnNotice'
+import { useHighlightParam } from '../hooks/useHighlightParam'
 import { formatCurrency, formatDate, formatTime, fullName, plural } from '../utils/format'
 
 const STATUSES = { pending: 'Pending', paid: 'Paid', cancelled: 'Cancelled' }
@@ -28,6 +29,7 @@ const AMOUNT = /^\d{1,8}(\.\d{1,2})?$/
 export default function Bills() {
   const { can } = useAuth()
   const { notify } = useToast()
+  const highlight = useHighlightParam()
   const canWrite = can('bills:write')
   const canDelete = can('bills:delete')
   const { data, loading, error, reload } = useAsync(() => Promise.all([
@@ -146,7 +148,7 @@ export default function Bills() {
           </FilterSelect>
         </Toolbar>
         <DataTable
-          caption="Bills" loading={loading} error={error} onRetry={reload} rows={rows} rowKey={(b) => b.bill_id}
+          caption="Bills" loading={loading} error={error} onRetry={reload} rows={rows} rowKey={(b) => b.bill_id} highlightKey={highlight}
           empty={<EmptyState icon={RiBillLine} title="No bills found" />}
           columns={[
             { key: 'patient', header: 'Patient', primary: true, render: (b) => (

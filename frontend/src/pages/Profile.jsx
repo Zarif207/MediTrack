@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
 import { useAuth } from '../context/useAuth'
 import { useToast } from '../components/ui/useToast'
 import { ROLE_LABELS } from '../config/navigation'
@@ -10,9 +9,11 @@ import DetailList from '../components/ui/DetailList'
 import { Input } from '../components/ui/Field'
 import { Alert } from '../components/ui/States'
 import ProfilePhoto from '../components/ProfilePhoto'
+import PatientFileSection from '../components/patient/PatientFileSection'
 
 export default function Profile() {
   const { user, profile, updateDisplayName } = useAuth()
+  const isPatient = profile?.role === 'patient'
   const { notify } = useToast()
   const [name, setName] = useState(profile?.display_name ?? '')
   const [busy, setBusy] = useState(false)
@@ -33,8 +34,8 @@ export default function Profile() {
   }
 
   return (
-    <div className="max-w-2xl">
-      <PageHeader title="Profile" description="How you appear in MediTrack." />
+    <div className={isPatient ? 'max-w-3xl' : 'max-w-2xl'}>
+      <PageHeader title="My profile" description={isPatient ? 'Your account and patient file.' : 'How you appear in MediTrack.'} />
       <div className="space-y-6">
         <Panel title="Photo" bodyClassName="p-4 sm:p-5">
           <ProfilePhoto name={profile?.display_name || user?.email || ''} />
@@ -51,11 +52,9 @@ export default function Profile() {
             ['Email', user?.email],
             ['Role', ROLE_LABELS[profile?.role] ?? profile?.role],
             profile?.role === 'doctor' && ['Doctor record', profile?.doctor_id ? `Linked (#${profile.doctor_id})` : 'Not linked — ask an administrator'],
-            profile?.role === 'patient' && ['Patient file', profile?.patient_id
-              ? <Link className="link" to="/patient/profile">#{profile.patient_id} · view my profile</Link>
-              : <Link className="link" to="/patient/profile">Not created yet — complete your profile</Link>],
           ]} />
         </Panel>
+        {isPatient && <PatientFileSection />}
         <p className="text-xs text-ink-500">
           Your email and password are managed by the sign-in service. Use “Forgot password” on the sign-in page to change your password.
         </p>

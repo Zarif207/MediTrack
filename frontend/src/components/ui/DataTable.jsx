@@ -5,8 +5,11 @@
  * On screens narrower than `md` each row renders as a compact card (primary
  * column as the heading, other columns as label/value pairs), so wide tables
  * never force the page to scroll sideways.
+ *
+ * highlightKey (optional): the rowKey of a row to bring into view and flash
+ * once, e.g. the bill a payment return page sent the user to.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { RiArrowLeftSLine, RiArrowRightSLine } from 'react-icons/ri'
 import { EmptyState, ErrorState, LoadingState } from './States'
 
@@ -17,11 +20,24 @@ function cell(col, row) {
 }
 
 export default function DataTable({
-  columns, rows, rowKey, loading, error, onRetry, empty, actions, onRowClick, caption,
+  columns, rows, rowKey, loading, error, onRetry, empty, actions, onRowClick, caption, highlightKey,
 }) {
   const [page, setPage] = useState(0)
   const pages = Math.max(1, Math.ceil((rows?.length ?? 0) / PAGE_SIZE))
   useEffect(() => { if (page > pages - 1) setPage(0) }, [page, pages])
+
+  const rootRef = useRef(null)
+  const flashKey = highlightKey == null || highlightKey === '' ? null : String(highlightKey)
+  const flashIndex = flashKey && !loading ? (rows ?? []).findIndex((r) => String(rowKey(r)) === flashKey) : -1
+  // Open the page that holds the highlighted row, then scroll whichever layout is showing.
+  useEffect(() => { if (flashIndex >= 0) setPage(Math.floor(flashIndex / PAGE_SIZE)) }, [flashIndex])
+  useEffect(() => {
+    if (flashIndex < 0 || !rootRef.current) return
+    const el = [...rootRef.current.querySelectorAll(`[data-row-key="${CSS.escape(flashKey)}"]`)]
+      .find((n) => n.offsetParent !== null)
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [flashIndex, flashKey, page])
+  const flash = (row) => (flashKey && String(rowKey(row)) === flashKey ? 'row-flash' : '')
 
   if (loading) return <LoadingState rows={6} label="Loading records" />
   if (error) return <ErrorState error={error} onRetry={onRetry} />
@@ -32,7 +48,7 @@ export default function DataTable({
   const secondary = columns.filter((c) => c !== primary && !c.hideOnMobile)
 
   return (
-    <div>
+    <div ref={rootRef}>
       {/* Desktop / tablet table */}
       <div className="hidden overflow-x-auto md:block">
         <table className="w-full text-left text-sm">
@@ -50,8 +66,8 @@ export default function DataTable({
           </thead>
           <tbody className="divide-y divide-ink-100">
             {visible.map((row) => (
-              <tr key={rowKey(row)}
-                className={`align-top ${onRowClick ? 'cursor-pointer hover:bg-ink-50' : ''}`}
+              <tr key={rowKey(row)} data-row-key={rowKey(row)}
+                className={`align-top ${onRowClick ? 'cursor-pointer hover:bg-ink-50' : ''} ${flash(row)}`}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}>
                 {columns.map((c) => (
                   <td key={c.key} className={`px-4 py-3 first:pl-5 last:pr-5 ${c.align === 'right' ? 'text-right tabular-nums' : ''} ${c.className ?? ''}`}>
@@ -72,7 +88,7 @@ export default function DataTable({
       {/* Phone cards */}
       <ul className="divide-y divide-ink-100 md:hidden">
         {visible.map((row) => (
-          <li key={rowKey(row)} className="px-4 py-3.5">
+          <li key={rowKey(row)} data-row-key={rowKey(row)} className={`px-4 py-3.5 ${flash(row)}`}>
             <div className="flex items-start justify-between gap-3">
               <button type="button" disabled={!onRowClick} onClick={onRowClick ? () => onRowClick(row) : undefined}
                 className="min-w-0 text-left text-sm font-medium text-ink-900 disabled:cursor-default">

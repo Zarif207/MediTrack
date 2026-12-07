@@ -184,7 +184,8 @@ def test_patient_checkout_uses_server_amount_and_test_urls(client, db, world, st
                          "description": f"Appointment #{world.ids['appt_a']}"},
     }
     assert params["metadata"] == {"bill_id": str(world.ids["bill_a"])}
-    assert params["success_url"] == "http://localhost:5173/bills?payment=success&session_id={CHECKOUT_SESSION_ID}"
+    assert params["success_url"] == "http://localhost:5173/payments/complete?session_id={CHECKOUT_SESSION_ID}"
+    assert params["cancel_url"] == f"http://localhost:5173/bills?payment=cancelled&bill={world.ids['bill_a']}"
     assert params["cancel_url"].startswith("http://localhost:5173/bills?payment=cancelled")
     assert stripe_on.created[0]["options"]["idempotency_key"].startswith(f"meditrack-bill-{world.ids['bill_a']}-10000-")
     payment = db.scalars(select(BillPayment)).one()
@@ -376,7 +377,8 @@ def test_cancelled_checkout_changes_nothing(client, db, world, stripe_on):
     sid = checkout(client, world).json()["session_id"]
     # The patient pressed "back" on Stripe: no webhook, session still open.
     r = client.get(f"/payments/stripe/sessions/{sid}", headers=auth(world.uids["patient_a"]))
-    assert r.json() == {"bill_id": world.ids["bill_a"], "bill_status": "pending", "payment_status": "open"}
+    assert r.json() == {"bill_id": world.ids["bill_a"], "bill_status": "pending", "payment_status": "open",
+                        "amount": str(db.get(Bill, world.ids["bill_a"]).amount), "paid_at": None}
 
 
 def test_return_page_reconciles_with_stripe_when_webhook_is_late(client, db, world, stripe_on):
@@ -387,6 +389,20 @@ def test_return_page_reconciles_with_stripe_when_webhook_is_late(client, db, wor
     assert r.json()["bill_status"] == "paid" and r.json()["payment_status"] == "paid"
     # The webhook arriving afterwards does not apply it twice.
     assert deliver(client, event("checkout.session.completed", sid)).json()["outcome"] == "already_applied"
+
+
+def test_return_page_reports_amount_and_paid_time_once_paid(client, db, world, stripe_on):
+    sid = checkout(client, world).json()["session_id"]
+    assert deliver(client, event("checkout.session.completed", sid)).status_code == 200
+    body = client.get(f"/payments/stripe/sessions/{sid}", headers=auth(world.uids["patient_a"])).json()
+    db.expire_all()
+    bill = db.get(Bill, world.ids["bill_a"])
+    assert body["bill_status"] == "paid" and body["amount"] == str(bill.amount)
+    assert body["paid_at"] is not None and bill.paid_at.isoformat().startswith(body["paid_at"][:19])
+    # Staff with bills:read see the same; other patients and staff without it still cannot.
+    assert client.get(f"/payments/stripe/sessions/{sid}", headers=auth(world.uids["accountant"])).json()["amount"] == body["amount"]
+    assert client.get(f"/payments/stripe/sessions/{sid}", headers=auth(world.uids["patient_b"])).status_code == 404
+    assert client.get(f"/payments/stripe/sessions/{sid}", headers=auth(world.uids["pharmacist"])).status_code == 403
 
 
 def test_return_page_is_private(client, world, stripe_on):

@@ -134,7 +134,7 @@ def start_checkout(db: Session, bill_id: int, user: UserProfile) -> BillPayment:
                 }],
                 "metadata": {"bill_id": str(bill.bill_id)},
                 "payment_intent_data": {"metadata": {"bill_id": str(bill.bill_id)}},
-                "success_url": f"{base}/bills?payment=success&session_id={{CHECKOUT_SESSION_ID}}",
+                "success_url": f"{base}/payments/complete?session_id={{CHECKOUT_SESSION_ID}}",
                 "cancel_url": f"{base}/bills?payment=cancelled&bill={bill.bill_id}",
                 "expires_at": int((now + SESSION_LIFETIME).timestamp()),
             },

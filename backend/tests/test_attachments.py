@@ -149,6 +149,33 @@ def test_download_headers(client, world, appt):
     assert r.headers["content-disposition"].startswith('attachment; filename="lab results.pdf"')
 
 
+@pytest.mark.parametrize("role,allowed", [
+    ("patient_a", True), ("doctor", True), ("admin", True),
+    ("patient_b", False), ("doctor2", False), ("doctor_unlinked", False), ("receptionist", False),
+])
+def test_inline_view_has_the_same_access_rules(client, world, appt, role, allowed):
+    aid = upload(client, world.uids["patient_a"], appt, PNG, "scan.png", "image/png").json()["attachment_id"]
+    r = client.get(f"/attachments/{aid}/download?inline=1", headers=auth(world.uids[role]))
+    if not allowed:
+        assert r.status_code == 404
+        return
+    assert r.status_code == 200 and r.content == PNG
+    assert r.headers["content-type"] == "image/png"
+    assert r.headers["content-disposition"].startswith('inline; filename="scan.png"')
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["cache-control"] == "private, no-store"
+
+
+def test_inline_flag_is_the_only_difference(client, world, appt):
+    aid = upload(client, world.uids["patient_a"], appt, PDF, "lab.pdf").json()["attachment_id"]
+    h = auth(world.uids["patient_a"])
+    assert client.get(f"/attachments/{aid}/download?inline=0", headers=h).headers[
+        "content-disposition"].startswith("attachment;")
+    assert client.get(f"/attachments/{aid}/download?inline=1", headers=h).headers[
+        "content-disposition"].startswith("inline;")
+    assert client.get(f"/attachments/{aid}/download?inline=1").status_code == 401
+
+
 def test_unicode_name_is_safe_in_the_header(client, world, appt):
     aid = upload(client, world.uids["patient_a"], appt, PDF, "রিপোর্ট.pdf").json()["attachment_id"]
     r = client.get(f"/attachments/{aid}/download", headers=auth(world.uids["patient_a"]))

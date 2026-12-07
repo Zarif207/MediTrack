@@ -22,11 +22,11 @@ const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Profile = lazy(() => import('./pages/Profile'))
 const Notifications = lazy(() => import('./pages/Notifications'))
 const BookAppointment = lazy(() => import('./pages/patient/BookAppointment'))
-const CompleteProfile = lazy(() => import('./pages/patient/CompleteProfile'))
 const MyAppointments = lazy(() => import('./pages/patient/MyAppointments'))
 const MyRecords = lazy(() => import('./pages/patient/MyRecords'))
 const MyPrescriptions = lazy(() => import('./pages/patient/MyPrescriptions'))
 const MyBills = lazy(() => import('./pages/patient/MyBills'))
+const PaymentComplete = lazy(() => import('./pages/patient/PaymentComplete'))
 
 const Appointments = lazy(() => import('./pages/Appointments'))
 const Patients = lazy(() => import('./pages/Patients'))
@@ -63,11 +63,12 @@ export default function App() {
           <Route element={<AppLayout />}>
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/profile" element={<Profile />} />
+            {/* Old link: the patient file now lives on the profile page. */}
+            <Route path="/patient/profile" element={<Navigate to="/profile#patient-file" replace />} />
             <Route path="/notifications" element={<Notifications />} />
 
             <Route element={<RequireAccess allow={isPatient} />}>
               <Route path="/patient/book-appointment" element={<BookAppointment />} />
-              <Route path="/patient/profile" element={<CompleteProfile />} />
             </Route>
 
             <Route element={<RequireAccess allow={patientOr('appointments:read')} />}>
@@ -81,6 +82,7 @@ export default function App() {
             </Route>
             <Route element={<RequireAccess allow={patientOr('bills:read')} />}>
               <Route path="/bills" element={<ByRole patient={<MyBills />} staff={<Bills />} />} />
+              <Route path="/payments/complete" element={<PaymentComplete />} />
             </Route>
             <Route element={<RequireAccess allow={patientOr('prescription_items:read')} />}>
               <Route path="/prescription-items" element={

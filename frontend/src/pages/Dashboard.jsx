@@ -67,7 +67,7 @@ function CompleteProfileCard() {
           prescriptions and bills here.
         </p>
       </div>
-      <Button to="/patient/profile">Complete profile</Button>
+      <Button to="/profile#patient-file">Complete profile</Button>
     </Panel>
   )
 }
@@ -121,7 +121,7 @@ function PatientDashboard() {
                 <EmptyState icon={RiCalendarCheckLine} title="Nothing booked"
                   description={hasFile ? 'Choose a doctor and an open time — it takes about a minute.'
                     : 'Complete your profile first, then choose a doctor and an open time.'}
-                  action={<Button size="sm" to={hasFile ? '/patient/book-appointment' : '/patient/profile'}>
+                  action={<Button size="sm" to={hasFile ? '/patient/book-appointment' : '/profile#patient-file'}>
                     {hasFile ? 'Book appointment' : 'Complete profile'}
                   </Button>} />
               )}

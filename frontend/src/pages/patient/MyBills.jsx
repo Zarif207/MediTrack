@@ -10,6 +10,7 @@ import { EmptyState } from '../../components/ui/States'
 import { formatCurrency, formatDate } from '../../utils/format'
 import { PendingPayments } from '../../components/billing/BillingGroups'
 import PaymentReturnNotice from '../../components/billing/PaymentReturnNotice'
+import { useHighlightParam } from '../../hooks/useHighlightParam'
 import PayButton from '../../components/billing/PayButton'
 import { Alert } from '../../components/ui/States'
 
@@ -17,6 +18,7 @@ export default function MyBills() {
   const { data, loading, error, reload } = useAsync(() => Promise.all([billsApi.listAll(), billsApi.summary()]), [])
   const [allBills, summary] = data ?? [[], null]
   const [payError, setPayError] = useState(null)
+  const highlight = useHighlightParam()
   const bills = [...allBills].sort((a, b) => b.issued_at.localeCompare(a.issued_at))
   const outstanding = bills
     .filter((b) => b.payment_status === 'pending')
@@ -51,7 +53,7 @@ export default function MyBills() {
           error={error}
           onRetry={reload}
           rows={bills}
-          rowKey={(b) => b.bill_id}
+          rowKey={(b) => b.bill_id} highlightKey={highlight}
           actions={summary ? (b) => (b.payment_status === 'pending'
             ? <PayButton billId={b.bill_id} enabled={summary.online_payment_enabled} onError={setPayError} />
             : null) : undefined}

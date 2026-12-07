@@ -121,6 +121,15 @@
   }
 }
 
+/* A row or card the user was sent to (e.g. ?highlight=<bill id>): emerald, fading out. */
+@keyframes row-flash {
+  0%, 25% { background-color: rgb(209 250 229); }
+  100% { background-color: transparent; }
+}
+.row-flash {
+  animation: row-flash 3s ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
