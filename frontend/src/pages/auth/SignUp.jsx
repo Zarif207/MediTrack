@@ -17,7 +17,7 @@ export default function SignUp() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
-  // null, or which sign-up is running: 'email' | 'google' | 'facebook'
+  // null, or which sign-up is running: 'email' | 'google'
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
 

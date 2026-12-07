@@ -1,5 +1,5 @@
 /**
- * Shows the outcome of linking a Google/Facebook sign-in to an existing
+ * Shows the outcome of linking a Google sign-in to an existing
  * account. Linking finishes right after a sign-in, when the person is usually
  * already on their way to the dashboard, so it is shown as a toast.
  */

@@ -36,7 +36,7 @@ export default function SignIn() {
   const from = location.state?.from ?? redirectReturnTo ?? '/dashboard'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  // null, or which sign-in is running: 'email' | 'google' | 'facebook'
+  // null, or which sign-in is running: 'email' | 'google'
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
   const shownError = error ?? (authError ? authErrorMessage(authError) : null)
@@ -84,8 +84,8 @@ export default function SignIn() {
         {sessionExpired && !shownError && <Alert tone="info">Your session ended. Please sign in again.</Alert>}
         {pendingLink && (
           <Alert tone="info" title="Link your account" onDismiss={clearPendingLink}>
-            An account with {pendingLink.email ?? 'this email'} already exists. Sign in with the method you used before
-            (email/password or the other provider) to link {pendingLink.providerName}.
+            An account with {pendingLink.email ?? 'this email'} already exists. Sign in with your email and password
+            to link {pendingLink.providerName}.
           </Alert>
         )}
         {shownError && <Alert>{shownError}</Alert>}

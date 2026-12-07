@@ -57,7 +57,7 @@ export default function Profile() {
         {isPatient && <PatientFileSection />}
         <p className="text-xs text-ink-500">
           Your email and password are managed by the sign-in service. Use “Forgot password” on the sign-in page to change your password.
-          If you sign in with Google or Facebook, manage that account with them.
+          If you sign in with Google, manage that account with Google.
         </p>
       </div>
     </div>

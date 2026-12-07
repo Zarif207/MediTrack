@@ -14,9 +14,9 @@
  *   avatarUrl     object URL of the signed-in user's profile picture, or null
  *   signIn, signUp, signOut, sendPasswordReset, refreshProfile, updateDisplayName,
  *   setAvatar(file), removeAvatar()
- *   signInWithProvider('google' | 'facebook', { returnTo })
+ *   signInWithProvider('google', { returnTo })
  *                 resolves true when signed in, false when the person closed the popup
- *   pendingLink   { email, providerName } | null — a Google/Facebook sign-in hit an
+ *   pendingLink   { email, providerName } | null — a Google sign-in hit an
  *                 existing account; the next successful sign-in links it
  *   clearPendingLink()
  *   linkResult    { ok, message } | null — outcome of that linking, shown once
@@ -29,12 +29,11 @@
  *
  * Social sign-in creates the account through the same /auth/register call as
  * email sign-up (onAuthStateChanged → loadProfile); the server takes the name
- * and email from the verified token, so new Google/Facebook users are patients.
+ * and email from the verified token, so new Google users are patients.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createUserWithEmailAndPassword,
-  FacebookAuthProvider,
   getRedirectResult,
   GoogleAuthProvider,
   linkWithCredential,
@@ -59,15 +58,6 @@ const PROVIDERS = {
     make: () => {
       const p = new GoogleAuthProvider()
       p.setCustomParameters({ prompt: 'select_account' })
-      return p
-    },
-  },
-  facebook: {
-    name: 'Facebook',
-    cls: FacebookAuthProvider,
-    make: () => {
-      const p = new FacebookAuthProvider()
-      p.addScope('email')
       return p
     },
   },
@@ -96,7 +86,7 @@ export function AuthProvider({ children }) {
   // The picture is fetched with the token (no plain URL exists) and cached as
   // an object URL, refetched only when avatar_updated_at changes.
   const [avatar, setAvatarState] = useState({ key: null, url: null })
-  // A Google/Facebook credential waiting to be linked to an existing account.
+  // A Google credential waiting to be linked to an existing email/password account.
   // Memory only: it is never stored and is gone after a reload.
   const pendingCred = useRef(null)
   const [pendingLink, setPendingLink] = useState(null)
@@ -205,7 +195,7 @@ export function AuthProvider({ children }) {
     setPendingLink({ email: pendingCred.current.email, providerName: PROVIDERS[providerId].name })
   }, [])
 
-  /** After any successful sign-in, attach a waiting Google/Facebook credential. */
+  /** After the next successful email/password sign-in, attach a waiting Google credential. */
   const finishPendingLink = useCallback(async (firebaseUser) => {
     const pending = pendingCred.current
     if (!pending || !firebaseUser) return
