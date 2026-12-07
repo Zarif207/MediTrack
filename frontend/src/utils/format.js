@@ -84,8 +84,8 @@ export function plural(n, word, pluralWord = `${word}s`) {
   return `${n} ${n === 1 ? word : pluralWord}`
 }
 
-export function initials(name = '') {
-  return name.split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || '?'
+export function initials(name) {
+  return (name ?? '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || '?'
 }
 
 /** "brain, nerve, and spinal cord" → "Brain, nerve, and spinal cord" */

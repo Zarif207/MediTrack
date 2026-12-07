@@ -6,6 +6,7 @@ import AppLayout from './layouts/AppLayout'
 import { ByRole, RequireAccess, RequireAuth } from './components/RequireAuth'
 import { isPatient, isStaff, patientOr, staffCan } from './config/access'
 import ScrollToTop from './components/ScrollToTop'
+import LinkResultNotice from './components/LinkResultNotice'
 import { LoadingState } from './components/ui/States'
 
 import SignIn from './pages/auth/SignIn'
@@ -16,6 +17,8 @@ import Home from './pages/public/Home'
 const PublicDoctors = lazy(() => import('./pages/public/PublicDoctors'))
 const PublicDepartments = lazy(() => import('./pages/public/PublicDepartments'))
 const About = lazy(() => import('./pages/public/About'))
+const Privacy = lazy(() => import('./pages/public/Privacy'))
+const DataDeletion = lazy(() => import('./pages/public/DataDeletion'))
 const BookingEntry = lazy(() => import('./pages/public/BookingEntry'))
 
 const Dashboard = lazy(() => import('./pages/Dashboard'))
@@ -44,6 +47,7 @@ export default function App() {
   return (
     <>
       <ScrollToTop />
+      <LinkResultNotice />
       <Suspense fallback={<LoadingState />}>
       <Routes>
         <Route path="/auth/sign-in" element={<SignIn />} />
@@ -55,6 +59,8 @@ export default function App() {
           <Route path="/public/doctors" element={<PublicDoctors />} />
           <Route path="/public/departments" element={<PublicDepartments />} />
           <Route path="/about" element={<About />} />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="/data-deletion" element={<DataDeletion />} />
           <Route path="/appointments/book" element={<BookingEntry />} />
           <Route path="/services" element={<Navigate to="/public/departments" replace />} />
         </Route>

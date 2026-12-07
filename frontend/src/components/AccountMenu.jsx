@@ -50,7 +50,7 @@ export default function AccountMenu() {
         <div role="menu" className="absolute right-0 top-full z-40 mt-1.5 w-60 rounded-lg border border-ink-100 bg-surface py-1.5 shadow-float">
           <div className="border-b border-ink-100 px-3.5 pb-2.5 pt-1.5">
             <p className="truncate text-sm font-medium text-ink-900">{name}</p>
-            <p className="truncate text-xs text-ink-500">{user?.email}</p>
+            {user?.email && <p className="truncate text-xs text-ink-500">{user.email}</p>}
             {profile?.role && <p className="mt-1.5 text-xs text-ink-600">{ROLE_LABELS[profile.role] ?? profile.role}</p>}
           </div>
           <Link role="menuitem" to="/profile" onClick={() => setOpen(false)}

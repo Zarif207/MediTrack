@@ -37,7 +37,7 @@ export default function AppSidebar({ onNavigate }) {
   const auth = useAuth()
   const { counts } = useNotifications()
   const sections = visibleSections(auth)
-  const name = auth.profile?.display_name || auth.user?.email?.split('@')[0] || 'Account'
+  const name = auth.profile?.display_name || auth.user?.displayName || auth.user?.email?.split('@')[0] || 'Account'
 
   return (
     <div className="flex h-full flex-col">

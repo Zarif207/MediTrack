@@ -5,6 +5,7 @@ import { useAuth } from '../context/useAuth'
 import Brand from '../components/Brand'
 import Button from '../components/ui/Button'
 import AccountMenu from '../components/AccountMenu'
+import { DATA_DELETION_PATH, PRIVACY_PATH } from '../config/legal'
 
 const LINKS = [
   { to: '/public/departments', label: 'Departments' },
@@ -104,7 +105,11 @@ function PublicFooter() {
         </div>
       </div>
       <div className="border-t border-ink-100">
-        <p className="mx-auto max-w-6xl px-4 py-4 text-xs text-ink-500 sm:px-6">MediTrack · academic project</p>
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-1 px-4 py-4 text-xs text-ink-500 sm:px-6">
+          <p>MediTrack · academic project</p>
+          <Link to={PRIVACY_PATH} className="hover:text-ink-900">Privacy Policy</Link>
+          <Link to={DATA_DELETION_PATH} className="hover:text-ink-900">Data deletion</Link>
+        </div>
       </div>
     </footer>
   )
