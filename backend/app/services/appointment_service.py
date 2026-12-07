@@ -25,7 +25,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, text
+from sqlalchemy import and_, not_, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -39,9 +39,10 @@ from app.schemas.appointment import (
     AppointmentUpdate,
     PatientBookingRequest,
 )
-from app.schemas.patient import ADULT_AGE, age_on, dhaka_today
+from app.schemas.patient import ADULT_AGE, DHAKA, age_on, dhaka_today
 from app.services.notification_service import appointment_event
 from app.services.patient_service import UNIQUE_MESSAGES
+from app.services.paging import full_name, page_of, search_clause
 
 SLOT_MINUTES = 30
 OPENS_AT = time(9, 0)
@@ -213,13 +214,20 @@ def get_appointments(
     doctor_id: int | None = None,
     appointment_status: str | None = None,
     owner: UserProfile | None = None,
-) -> list[Appointment]:
-    """List appointments. When `owner` is given, only rows in their scope are returned."""
-    stmt = _with_relations(select(Appointment)).order_by(
-        Appointment.appointment_date,
-        Appointment.appointment_time,
-        Appointment.appointment_id,
-    )
+    q: str | None = None,
+    when: str | None = None,
+    newest_first: bool = False,
+    view: str | None = None,
+) -> tuple[list[Appointment], int]:
+    """
+    List appointments. When `owner` is given, only rows in their scope are
+    returned and counted. `q` matches the patient (file name, or the booking
+    account's name/email), the doctor's name, the reason, or #ID. `when` is
+    'upcoming' (today and later), 'today' or 'past', by the clinic's date.
+    `view` splits a patient's list: 'upcoming' = scheduled or confirmed and not
+    yet started (clinic time); 'history' = everything else.
+    """
+    stmt = select(Appointment)
     if owner is not None:
         stmt = stmt.where(owned_appointment_clause(owner))
     if patient_id is not None:
@@ -228,7 +236,35 @@ def get_appointments(
         stmt = stmt.where(Appointment.doctor_id == doctor_id)
     if appointment_status is not None:
         stmt = stmt.where(Appointment.status == appointment_status)
-    return list(db.scalars(stmt.offset(skip).limit(limit)).all())
+    if when is not None:
+        today = dhaka_today()
+        stmt = stmt.where({
+            "upcoming": Appointment.appointment_date >= today,
+            "today": Appointment.appointment_date == today,
+            "past": Appointment.appointment_date < today,
+        }[when])
+    if view is not None:
+        now = datetime.now(DHAKA)
+        ahead = and_(
+            Appointment.status.in_(ACTIVE_STATUSES),
+            or_(Appointment.appointment_date > now.date(),
+                and_(Appointment.appointment_date == now.date(), Appointment.appointment_time >= now.time())),
+        )
+        stmt = stmt.where(ahead if view == "upcoming" else not_(ahead))
+    if q:
+        stmt = (
+            stmt.outerjoin(Patient, Appointment.patient_id == Patient.patient_id)
+            .outerjoin(UserProfile, Appointment.firebase_uid == UserProfile.firebase_uid)
+            .join(Doctor, Appointment.doctor_id == Doctor.doctor_id)
+            .where(search_clause(q, [
+                full_name(Patient.first_name, Patient.last_name), UserProfile.display_name, UserProfile.email,
+                full_name(Doctor.first_name, Doctor.last_name), Appointment.reason,
+            ], [Appointment.appointment_id]))
+        )
+    keys = (Appointment.appointment_date, Appointment.appointment_time, Appointment.appointment_id)
+    order = tuple(k.desc() for k in keys) if newest_first else keys
+    return page_of(db, stmt, pk=Appointment.appointment_id, order_by=order, skip=skip, limit=limit,
+                   options=(selectinload(Appointment.patient), selectinload(Appointment.booker)))
 
 
 def get_availability(db: Session, doctor_id: int, on_date: date) -> dict:

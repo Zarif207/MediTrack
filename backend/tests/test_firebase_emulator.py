@@ -144,7 +144,7 @@ def test_disabled_account_is_rejected(client, emulator_app):
     acct = sign_up()
     admin_auth.update_user(acct["localId"], disabled=True, app=emulator_app)
     r = client.get("/auth/me", headers=bearer(acct["idToken"]))
-    assert r.status_code == 401 and "disabled" in r.json()["detail"]
+    assert r.status_code == 403 and r.headers["X-Error-Code"] == "account_suspended"
 
 
 def test_role_comes_from_database_and_patient_can_book(client, db, world):

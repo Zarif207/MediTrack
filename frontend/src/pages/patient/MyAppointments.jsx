@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import { RiAttachment2, RiCalendarCheckLine, RiCalendarScheduleLine } from 'react-icons/ri'
 import { appointmentsApi, doctorsApi } from '../../services/api'
 import { optional, useAsync } from '../../hooks/useAsync'
+import { usePagedList } from '../../hooks/usePagedList'
+import { ListPager } from '../../components/ui/DataTable'
 import { useToast } from '../../components/ui/useToast'
 import PageHeader from '../../components/ui/PageHeader'
 import Panel from '../../components/ui/Panel'
@@ -9,10 +11,8 @@ import Button from '../../components/ui/Button'
 import StatusBadge from '../../components/ui/StatusBadge'
 import ConfirmDialog from '../../components/ui/ConfirmDialog'
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States'
-import { doctorName, formatDate, formatTime, isUpcoming } from '../../utils/format'
+import { doctorName, formatDate, formatTime } from '../../utils/format'
 import AttachmentList from '../../components/attachments/AttachmentList'
-
-const ACTIVE = ['scheduled', 'confirmed']
 
 export function AppointmentRow({ appt, doctor, action, children }) {
   const [y, m, d] = appt.appointment_date.split('-').map(Number)
@@ -46,9 +46,15 @@ export function AppointmentRow({ appt, doctor, action, children }) {
 
 export default function MyAppointments() {
   const { notify } = useToast()
-  const { data, loading, error, reload, setData } = useAsync(
-    () => Promise.all([appointmentsApi.listAll(), optional(doctorsApi.listAll())]), [])
-  const [appointments, doctors] = data ?? [[], []]
+  // Two server-paged lists: upcoming (soonest first) and past or cancelled (latest first).
+  // The server splits them by the clinic's clock, so a page never mixes the two.
+  const upcomingList = usePagedList(appointmentsApi.page, { filters: { view: 'upcoming' }, pageSize: 10 })
+  const pastList = usePagedList(appointmentsApi.page, { filters: { view: 'history', newest_first: true }, pageSize: 10, param: 'past' })
+  const doctorsLoad = useAsync(() => optional(doctorsApi.listAll()), [])
+  const doctors = useMemo(() => doctorsLoad.data ?? [], [doctorsLoad.data])
+  const loading = upcomingList.loading || pastList.loading
+  const error = upcomingList.error ?? pastList.error
+  const reload = () => { upcomingList.reload(); pastList.reload() }
   const [cancelTarget, setCancelTarget] = useState(null)
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState(null)
@@ -65,17 +71,16 @@ export default function MyAppointments() {
   )
 
   const doctorById = useMemo(() => Object.fromEntries(doctors.map((d) => [d.doctor_id, d])), [doctors])
-  const sorted = [...appointments].sort((a, b) =>
-    `${a.appointment_date}${a.appointment_time}`.localeCompare(`${b.appointment_date}${b.appointment_time}`))
-  const upcoming = sorted.filter((a) => ACTIVE.includes(a.status) && isUpcoming(a))
-  const past = sorted.filter((a) => !upcoming.includes(a)).reverse()
+  const upcoming = upcomingList.rows
+  const past = pastList.rows
 
   async function confirmCancel() {
     setCancelling(true)
     setCancelError(null)
     try {
-      const updated = await appointmentsApi.cancel(cancelTarget.appointment_id)
-      setData(([appts, docs]) => [appts.map((a) => (a.appointment_id === updated.appointment_id ? updated : a)), docs])
+      await appointmentsApi.cancel(cancelTarget.appointment_id)
+      // It moves from Upcoming to Past and cancelled.
+      reload()
       setCancelTarget(null)
       notify('Appointment cancelled.')
     } catch (err) {
@@ -98,6 +103,7 @@ export default function MyAppointments() {
         <div className="space-y-6">
           <Panel title="Upcoming">
             {upcoming.length ? (
+              <>
               <ul className="divide-y divide-ink-100">
                 {upcoming.map((a) => (
                   <AppointmentRow key={a.appointment_id} appt={a} doctor={doctorById[a.doctor_id]}
@@ -109,13 +115,15 @@ export default function MyAppointments() {
                   </AppointmentRow>
                 ))}
               </ul>
+              <ListPager {...upcomingList.table} />
+              </>
             ) : (
               <EmptyState icon={RiCalendarCheckLine} title="No upcoming appointments"
                 description="When you book a visit it will appear here."
                 action={<Button size="sm" to="/patient/book-appointment">Book appointment</Button>} />
             )}
           </Panel>
-          {past.length > 0 && (
+          {pastList.total > 0 && (
             <Panel title="Past and cancelled">
               <ul className="divide-y divide-ink-100">
                 {past.map((a) => (
@@ -124,6 +132,7 @@ export default function MyAppointments() {
                   </AppointmentRow>
                 ))}
               </ul>
+              <ListPager {...pastList.table} />
             </Panel>
           )}
         </div>

@@ -76,3 +76,7 @@ class Bill(Base):
     appointment: Mapped["Appointment"] = relationship(
         back_populates="bill",
     )
+
+    @property
+    def patient_name(self) -> str | None:
+        return f"{self.patient.first_name} {self.patient.last_name}" if self.patient else None

@@ -47,3 +47,8 @@ class Prescription(Base):
     @property
     def patient_name(self) -> str | None:
         return self.medical_record.patient_name if self.medical_record else None
+
+    @property
+    def item_count(self) -> int:
+        """Medicines on this prescription (list queries preload them)."""
+        return len(self.prescription_items)

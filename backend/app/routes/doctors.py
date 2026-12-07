@@ -12,7 +12,8 @@ from app.auth.dependencies import (
 from app.auth.permissions import is_staff
 from app.database.dependencies import get_db
 from app.models.user_profile import UserProfile
-from app.routes.params import IdPath, Limit, Skip
+from app.routes.params import IdPath, IdQuery, Limit, SearchQuery, Skip
+from app.services.paging import clean_q, set_total
 from app.schemas.appointment import AvailabilityResponse
 from app.schemas.doctor import (
     DoctorCreate,
@@ -55,12 +56,20 @@ def create_doctor_endpoint(
 
 @router.get("/", response_model=list[DoctorResponse | DoctorPublicResponse])
 def list_doctors(
+    response: Response,
     viewer: Annotated[UserProfile | None, Depends(get_optional_user)],
     skip: Skip = 0,
     limit: Limit = 20,
+    q: SearchQuery = None,
+    department_id: IdQuery | None = None,
     db: Session = Depends(get_db),
 ):
-    return [_present(d, viewer) for d in get_doctors(db, skip=skip, limit=limit)]
+    """X-Total-Count: matching rows. `q`: name, specialization, department (and email for staff)."""
+    staff = viewer is not None and is_staff(viewer.role)
+    rows, total = get_doctors(db, skip=skip, limit=limit, q=clean_q(q), department_id=department_id,
+                              search_email=staff)
+    set_total(response, total)
+    return [_present(d, viewer) for d in rows]
 
 
 @router.get("/{doctor_id}", response_model=DoctorResponse | DoctorPublicResponse)

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { RiAddLine, RiCapsuleLine, RiDeleteBinLine, RiPencilLine } from 'react-icons/ri'
 import { medicalRecordsApi, medicinesApi, prescriptionItemsApi, prescriptionsApi } from '../services/api'
 import { optional, useAsync } from '../hooks/useAsync'
+import { usePagedList } from '../hooks/usePagedList'
 import { useForm } from '../hooks/useForm'
 import { useAuth } from '../context/useAuth'
 import { useToast } from '../components/ui/useToast'
@@ -27,15 +28,9 @@ export default function Prescriptions() {
   const { notify } = useToast()
   const canWrite = can('prescriptions:write')
   const canDelete = can('prescriptions:delete')
-  const { data, loading, error, reload } = useAsync(() => Promise.all([
-    prescriptionsApi.listAll(),
-    optional(prescriptionItemsApi.listAll()),
-    can('medical_records:read') ? optional(medicalRecordsApi.listAll()) : [],
-    can('medicines:read') ? optional(medicinesApi.listAll()) : [],
-  ]), [])
-  const [prescriptions, items, records, medicines] = data ?? [[], [], [], []]
-
   const [search, setSearch] = useState('')
+  const list = usePagedList(prescriptionsApi.page, { search, filters: { newest_first: true } })
+
   const [editing, setEditing] = useState(null)
   const [viewing, setViewing] = useState(null)
   const [deleting, setDeleting] = useState(null)
@@ -46,13 +41,23 @@ export default function Prescriptions() {
   const [lines, setLines] = useState([])
   const [lineErrors, setLineErrors] = useState({}) // by line key
 
-  const itemsByRx = useMemo(() => items.reduce((m, i) => ({ ...m, [i.prescription_id]: [...(m[i.prescription_id] ?? []), i] }), {}), [items])
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return [...prescriptions]
-      .sort((a, b) => b.prescription_date.localeCompare(a.prescription_date))
-      .filter((p) => !q || [p.patient_name, p.instructions, String(p.prescription_id)].some((v) => v?.toLowerCase().includes(q)))
-  }, [prescriptions, search])
+  // Records and medicines (with current stock) for "New prescription": loaded each time it opens.
+  const adding = editing === 'new'
+  const pickers = useAsync(() => (adding ? Promise.all([
+    can('medical_records:read') ? optional(medicalRecordsApi.listAll()) : [],
+    can('medicines:read') ? optional(medicinesApi.listAll()) : [],
+  ]) : Promise.resolve([[], []])), [adding])
+  const [records, medicines] = pickers.data ?? [[], []]
+  const sortedRecords = useMemo(() => [...records].sort((a, b) => b.record_date.localeCompare(a.record_date)), [records])
+
+  // The medicines of the prescription being viewed.
+  const viewingId = viewing?.prescription_id
+  const viewingLoad = useAsync(() => (viewingId ? optional(prescriptionItemsApi.listAll({ prescription_id: viewingId })) : Promise.resolve([])), [viewingId])
+
+  function reload() {
+    list.reload()
+    if (adding) pickers.reload()
+  }
 
   function openForm(p) {
     setFormError(null)
@@ -121,18 +126,18 @@ export default function Prescriptions() {
     }
   }
 
-  const viewingItems = viewing ? itemsByRx[viewing.prescription_id] ?? [] : []
+  const viewingItems = viewingLoad.data ?? []
 
   return (
     <>
       <PageHeader title="Prescriptions" description="Prescriptions issued against medical records."
         actions={canWrite && <Button icon={RiAddLine} onClick={() => openForm('new')}>New prescription</Button>} />
       <Panel>
-        <Toolbar count={!loading && !error ? plural(rows.length, 'prescription') : undefined}>
+        <Toolbar count={!list.loading && !list.error ? plural(list.total, 'prescription') : undefined}>
           <SearchInput value={search} onChange={setSearch} placeholder="Patient, instructions or #ID" className="sm:w-80" />
         </Toolbar>
         <DataTable
-          caption="Prescriptions" loading={loading} error={error} onRetry={reload} rows={rows} rowKey={(p) => p.prescription_id}
+          caption="Prescriptions" {...list.table} rowKey={(p) => p.prescription_id}
           onRowClick={setViewing}
           empty={<EmptyState icon={RiCapsuleLine} title="No prescriptions found" />}
           columns={[
@@ -141,7 +146,7 @@ export default function Prescriptions() {
                 <span className="block text-xs text-ink-500">Rx #{p.prescription_id} · record #{p.record_id}</span></span>
             ) },
             { key: 'date', header: 'Issued', render: (p) => formatDate(p.prescription_date) },
-            { key: 'items', header: 'Medicines', render: (p) => (itemsByRx[p.prescription_id]?.length ?? 0) },
+            { key: 'items', header: 'Medicines', render: (p) => p.item_count ?? '—' },
             { key: 'instructions', header: 'Instructions', hideOnMobile: true, className: 'max-w-sm text-ink-600', render: (p) => truncate(p.instructions, 80) },
           ]}
           actions={(canWrite || canDelete) ? (p) => (
@@ -158,8 +163,8 @@ export default function Prescriptions() {
         onSubmit={save} busy={busy} error={formError} submitLabel={editing === 'new' ? 'Create' : 'Save changes'}>
         {editing === 'new' && (
           <Select label="Medical record" required {...form.bind('record_id')}>
-            <option value="">Select a record…</option>
-            {[...records].sort((a, b) => b.record_date.localeCompare(a.record_date)).map((r) => (
+            <option value="">{pickers.loading ? 'Loading records…' : 'Select a record…'}</option>
+            {sortedRecords.map((r) => (
               <option key={r.record_id} value={r.record_id}>
                 {formatDate(r.record_date)} · {r.patient_name ?? 'Unknown'} · {truncate(r.diagnosis, 40)}
               </option>
@@ -184,7 +189,7 @@ export default function Prescriptions() {
         {viewing && (
           <div className="space-y-4">
             {viewing.instructions && <p className="whitespace-pre-wrap text-sm text-ink-800">{viewing.instructions}</p>}
-            {viewingItems.length ? (
+            {viewingLoad.loading ? <p className="text-sm text-ink-500">Loading medicines…</p> : viewingItems.length ? (
               <ul className="divide-y divide-ink-100 rounded-md border border-ink-100">
                 {viewingItems.map((i) => (
                   <li key={i.prescription_item_id} className="flex justify-between gap-4 px-3.5 py-2.5 text-sm">

@@ -1,6 +1,7 @@
 import { RiFileList3Line } from 'react-icons/ri'
 import { medicalRecordsApi } from '../../services/api'
-import { useAsync } from '../../hooks/useAsync'
+import { usePagedList } from '../../hooks/usePagedList'
+import { ListPager } from '../../components/ui/DataTable'
 import PageHeader from '../../components/ui/PageHeader'
 import Panel from '../../components/ui/Panel'
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States'
@@ -17,8 +18,9 @@ function Section({ label, children }) {
 }
 
 export default function MyRecords() {
-  const { data, loading, error, reload } = useAsync(() => medicalRecordsApi.listAll(), [])
-  const records = [...(data ?? [])].sort((a, b) => b.record_date.localeCompare(a.record_date))
+  // Newest first, ten visits per page.
+  const list = usePagedList(medicalRecordsApi.page, { filters: { newest_first: true }, pageSize: 10 })
+  const { rows: records, loading, error, reload } = list
 
   return (
     <>
@@ -34,7 +36,8 @@ export default function MyRecords() {
             description="After a visit, your doctor's notes will be shown here." />
         </Panel>
       ) : (
-        <ol className="space-y-4">
+        <>
+        <ol className={`space-y-4 transition-opacity ${list.refreshing ? 'opacity-60' : ''}`} aria-busy={list.refreshing || undefined}>
           {records.map((r) => (
             <li key={r.record_id}>
               <Panel title={formatDate(r.record_date, { weekday: 'long' })}
@@ -47,6 +50,8 @@ export default function MyRecords() {
             </li>
           ))}
         </ol>
+        <ListPager {...list.table} />
+        </>
       )}
     </>
   )

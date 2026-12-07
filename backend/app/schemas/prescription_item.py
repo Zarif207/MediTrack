@@ -1,4 +1,5 @@
 from collections import Counter
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -36,6 +37,8 @@ class PrescriptionItemResponse(BaseModel):
     medicine_name: str | None = None
     medicine_strength: str | None = None
     medicine_form: str | None = None
+    patient_name: str | None = None
+    prescription_date: datetime | None = None
 
 
 # ── Several medicines at once ─────────────────────────────────────────────────

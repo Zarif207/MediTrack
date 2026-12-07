@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { RiAddLine, RiDeleteBinLine, RiListCheck3, RiPencilLine } from 'react-icons/ri'
 import { medicinesApi, prescriptionItemsApi, prescriptionsApi } from '../services/api'
 import { optional, useAsync } from '../hooks/useAsync'
+import { usePagedList } from '../hooks/usePagedList'
 import { useForm } from '../hooks/useForm'
 import { useAuth } from '../context/useAuth'
 import { useToast } from '../components/ui/useToast'
@@ -39,15 +40,9 @@ export default function PrescriptionItems() {
   const { notify } = useToast()
   const canWrite = can('prescription_items:write')
   const canDelete = can('prescription_items:delete')
-  const { data, loading, error, reload } = useAsync(() => Promise.all([
-    prescriptionItemsApi.listAll(),
-    optional(prescriptionsApi.listAll()),
-    can('medicines:read') ? optional(medicinesApi.listAll()) : [],
-  ]), [])
-  const [items, prescriptions, medicines] = data ?? [[], [], []]
-  const rxById = useMemo(() => Object.fromEntries(prescriptions.map((p) => [p.prescription_id, p])), [prescriptions])
-
   const [search, setSearch] = useState('')
+  const list = usePagedList(prescriptionItemsApi.page, { search })
+
   const [editing, setEditing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -60,20 +55,28 @@ export default function PrescriptionItems() {
   const [rxError, setRxError] = useState(null)
   const [lines, setLines] = useState([])
   const [lineErrors, setLineErrors] = useState({}) // by line key
-  const takenOnRx = useMemo(
-    () => items.filter((i) => String(i.prescription_id) === bulkRx).map((i) => i.medicine_id),
-    [items, bulkRx],
-  )
-  const sortedPrescriptions = useMemo(
-    () => [...prescriptions].sort((a, b) => b.prescription_date.localeCompare(a.prescription_date)),
-    [prescriptions],
-  )
 
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return items.filter((i) => !q || [i.medicine_name, rxById[i.prescription_id]?.patient_name, String(i.prescription_id)]
-      .some((v) => v?.toLowerCase().includes(q)))
-  }, [items, search, rxById])
+  // Medicines with current stock: loaded whenever a form opens.
+  const formOpen = adding || !!editing
+  const medicinesLoad = useAsync(
+    () => (formOpen && can('medicines:read') ? optional(medicinesApi.listAll()) : Promise.resolve([])), [formOpen])
+  const medicines = useMemo(() => medicinesLoad.data ?? [], [medicinesLoad.data])
+  // Prescriptions for "Add medicines", and the medicines already on the chosen one.
+  const rxLoad = useAsync(() => (adding ? optional(prescriptionsApi.listAll()) : Promise.resolve([])), [adding])
+  const sortedPrescriptions = useMemo(
+    () => [...(rxLoad.data ?? [])].sort((a, b) => b.prescription_date.localeCompare(a.prescription_date)),
+    [rxLoad.data],
+  )
+  const onRxLoad = useAsync(
+    () => (adding && bulkRx ? optional(prescriptionItemsApi.listAll({ prescription_id: bulkRx })) : Promise.resolve([])),
+    [adding, bulkRx])
+  const takenOnRx = useMemo(() => (onRxLoad.data ?? []).map((i) => i.medicine_id), [onRxLoad.data])
+
+  function reload() {
+    list.reload()
+    if (formOpen) medicinesLoad.reload()
+    if (adding) onRxLoad.reload()
+  }
 
   function openForm(i) {
     setFormError(null)
@@ -170,11 +173,11 @@ export default function PrescriptionItems() {
       <PageHeader title="Prescription items" description="Each medicine on a prescription, with dosage and quantity."
         actions={canWrite && <Button icon={RiAddLine} onClick={openAdd}>Add medicines</Button>} />
       <Panel>
-        <Toolbar count={!loading && !error ? plural(rows.length, 'item') : undefined}>
+        <Toolbar count={!list.loading && !list.error ? plural(list.total, 'item') : undefined}>
           <SearchInput value={search} onChange={setSearch} placeholder="Medicine, patient or Rx #" className="sm:w-80" />
         </Toolbar>
         <DataTable
-          caption="Prescription items" loading={loading} error={error} onRetry={reload} rows={rows} rowKey={(i) => i.prescription_item_id}
+          caption="Prescription items" {...list.table} rowKey={(i) => i.prescription_item_id}
           empty={<EmptyState icon={RiListCheck3} title="No prescription items found" />}
           columns={[
             { key: 'medicine', header: 'Medicine', primary: true, render: (i) => (
@@ -182,8 +185,8 @@ export default function PrescriptionItems() {
                 <span className="block text-xs text-ink-500">{[i.medicine_strength, i.medicine_form].filter(Boolean).join(' · ')}</span></span>
             ) },
             { key: 'rx', header: 'Prescription', render: (i) => (
-              <span><span className="block">{rxById[i.prescription_id]?.patient_name ?? '—'}</span>
-                <span className="block text-xs text-ink-500">Rx #{i.prescription_id}{rxById[i.prescription_id] ? ` · ${formatDate(rxById[i.prescription_id].prescription_date)}` : ''}</span></span>
+              <span><span className="block">{i.patient_name ?? '—'}</span>
+                <span className="block text-xs text-ink-500">Rx #{i.prescription_id}{i.prescription_date ? ` · ${formatDate(i.prescription_date)}` : ''}</span></span>
             ) },
             { key: 'dosage', header: 'Dosage' },
             { key: 'frequency', header: 'Frequency' },
@@ -205,7 +208,7 @@ export default function PrescriptionItems() {
         submitLabel={lines.length > 1 ? `Add ${lines.length} medicines` : 'Add medicine'}>
         <Select label="Prescription" required name="prescription_id" value={bulkRx} error={rxError}
           onChange={(e) => { setBulkRx(e.target.value); setRxError(null) }}>
-          <option value="">Select…</option>
+          <option value="">{rxLoad.loading ? 'Loading prescriptions…' : 'Select…'}</option>
           {sortedPrescriptions.map((p) => (
             <option key={p.prescription_id} value={p.prescription_id}>#{p.prescription_id} · {p.patient_name ?? 'Unknown'} · {formatDate(p.prescription_date)}</option>
           ))}

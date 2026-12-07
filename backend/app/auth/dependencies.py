@@ -4,7 +4,9 @@ FastAPI auth dependencies.
 Flow:
     1. Client sends  Authorization: Bearer <firebase-id-token>
     2. verify_firebase_token()  → Firebase Admin SDK → decoded claims dict
-    3. get_current_user()       → loads / provisions the UserProfile row
+    3. get_current_user()       → loads / provisions the UserProfile row, and
+                                  refuses suspended or removed accounts (403)
+                                  before any role or permission is looked at
     4. require_permission(...)  → staff permission check (app.auth.permissions)
        allow_patient_or(...)    → staff permission OR patient role; the endpoint
                                   then scopes queries to the patient's own data
@@ -42,6 +44,31 @@ def _unauthorized(detail: str = _UNAUTHENTICATED) -> HTTPException:
     )
 
 
+# Accounts an administrator blocked. The X-Error-Code lets the client show the
+# "account suspended" screen instead of treating it as an expired session.
+_BLOCKED = {
+    "suspended": ("account_suspended", "Your account has been suspended. Please contact the hospital."),
+    "removed": ("account_removed", "This account has been removed."),
+}
+
+
+def account_blocked(status_: str, reason: str | None = None) -> HTTPException:
+    code, detail = _BLOCKED.get(status_, _BLOCKED["suspended"])
+    if reason and status_ == "suspended":
+        detail = f"{detail} Reason: {reason}"
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=detail,
+        headers={"X-Error-Code": code},
+    )
+
+
+def ensure_active(profile: UserProfile) -> None:
+    """Raise 403 for a suspended or removed account. Called on every authenticated request."""
+    if profile.account_status != "active":
+        raise account_blocked(profile.account_status, profile.status_reason)
+
+
 def _is_firebase_configured() -> bool:
     return bool(firebase_admin._apps)
 
@@ -68,7 +95,9 @@ async def verify_firebase_token(
     except firebase_auth.ExpiredIdTokenError:
         raise _unauthorized("Your session has expired. Please sign in again.")
     except firebase_auth.UserDisabledError:
-        raise _unauthorized("This account has been disabled.")
+        # Disabled in Firebase = blocked by an administrator. 403, not 401, so the
+        # client shows the suspended screen instead of a sign-in-again loop.
+        raise account_blocked("suspended")
     except firebase_auth.CertificateFetchError:
         logger.warning("Firebase public certificates could not be fetched.")
         raise HTTPException(
@@ -91,6 +120,9 @@ async def get_current_user(
     """
     Return the UserProfile for the authenticated Firebase user.
 
+    - Refuses suspended and removed accounts with 403 before anything else, so
+      every endpoint — including /auth/me — is covered. Their rows are never
+      deleted, so a blocked UID is never provisioned again as a new patient.
     - Provisions a 'patient'-role profile on first sign-in (own data only; no
       admin approval needed).
     - Keeps the cached email in step with the verified token.
@@ -101,6 +133,9 @@ async def get_current_user(
     profile = db.get(UserProfile, uid)
     token_email = claims.get("email")
     token_name = claims.get("name")
+
+    if profile is not None:
+        ensure_active(profile)
 
     if profile is None:
         profile = UserProfile(

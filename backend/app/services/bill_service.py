@@ -1,9 +1,10 @@
 from datetime import datetime
+from decimal import Decimal
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.auth.ownership import owned_appointment_clause
 from app.models.appointment import Appointment
@@ -12,6 +13,7 @@ from app.models.patient import Patient
 from app.models.user_profile import UserProfile
 from app.schemas.bill import BillCreate, BillUpdate
 from app.services.notification_service import bill_event
+from app.services.paging import full_name, page_of, search_clause
 
 
 def create_bill(db: Session, data: BillCreate, actor_uid: str | None = None) -> Bill:
@@ -87,34 +89,59 @@ def create_bill(db: Session, data: BillCreate, actor_uid: str | None = None) -> 
         ) from exc
 
 
-def get_bills(
-    db: Session,
-    skip: int = 0,
-    limit: int = 100,
+def _bills_query(
     patient_id: int | None = None,
     appointment_id: int | None = None,
     payment_status: str | None = None,
     owner: UserProfile | None = None,
-) -> list[Bill]:
-    """List bills. When `owner` is given, only that patient's are returned."""
+    q: str | None = None,
+):
+    """
+    Bills matching the filters. When `owner` is given, only that patient's.
+    `q` matches the patient's name, the payment method, or a bill or appointment number.
+    """
     query = select(Bill)
-
     if owner is not None:
         query = query.join(
             Appointment, Bill.appointment_id == Appointment.appointment_id
         ).where(owned_appointment_clause(owner))
-
     if patient_id is not None:
         query = query.where(Bill.patient_id == patient_id)
-
     if appointment_id is not None:
         query = query.where(Bill.appointment_id == appointment_id)
-
     if payment_status is not None:
         query = query.where(Bill.payment_status == payment_status)
+    if q:
+        query = query.join(Patient, Bill.patient_id == Patient.patient_id).where(search_clause(
+            q, [full_name(Patient.first_name, Patient.last_name), Bill.payment_method],
+            [Bill.bill_id, Bill.appointment_id]))
+    return query
 
-    query = query.order_by(Bill.bill_id).offset(skip).limit(limit)
-    return list(db.scalars(query).all())
+
+def get_bills(
+    db: Session,
+    skip: int = 0,
+    limit: int = 100,
+    newest_first: bool = False,
+    **filters,
+) -> tuple[list[Bill], int]:
+    """One page of bills (see _bills_query for the filters) and the total."""
+    order = (Bill.issued_at.desc(), Bill.bill_id.desc()) if newest_first else (Bill.bill_id,)
+    return page_of(db, _bills_query(**filters), pk=Bill.bill_id, order_by=order, skip=skip, limit=limit,
+                   options=(selectinload(Bill.patient),))
+
+
+def bill_totals(db: Session, **filters) -> dict:
+    """Sum of amounts per payment status over the same bills the list would show."""
+    stmt = _bills_query(**filters).with_only_columns(
+        Bill.payment_status, func.coalesce(func.sum(Bill.amount), 0), func.count(Bill.bill_id),
+        maintain_column_froms=True,
+    ).group_by(Bill.payment_status)
+    totals = {"pending": Decimal("0"), "paid": Decimal("0"), "cancelled": Decimal("0"), "count": 0}
+    for status_, amount, count in db.execute(stmt).all():
+        totals[status_] = Decimal(amount)
+        totals["count"] += count
+    return totals
 
 
 def get_bill(db: Session, bill_id: int) -> Bill:

@@ -39,6 +39,8 @@ CREATE = {
     "/prescription-items/": {"admin", "doctor"},
     "/prescription-items/bulk": {"admin", "doctor"},
     "/bills/":              {"admin", "receptionist", "accountant"},
+    "/auth/users/NO_SUCH_UID/suspend": {"admin"},
+    "/auth/users/NO_SUCH_UID/remove":  {"admin"},
 }
 
 UPDATE = {
@@ -88,6 +90,16 @@ def test_stock_history(client, world, role):
     r = client.get(f"/medicines/{world.ids['medicine']}/movements", headers=auth(world.uids[role]))
     allowed = role in READ["/medicines/"]
     assert (r.status_code == 200) if allowed else (r.status_code == 403), (role, r.status_code, r.text)
+
+
+@pytest.mark.parametrize("path", ["/auth/users/NO_SUCH_UID/unsuspend", "/auth/users/NO_SUCH_UID/restore",
+                                  "/auth/users/NO_SUCH_UID/events"])
+@pytest.mark.parametrize("role", ROLES)
+def test_account_status_admin_only(client, world, path, role):
+    """Unblock / restore / history: admins reach the handler (404 for an unknown UID), others get 403."""
+    send = client.get if path.endswith("/events") else client.post
+    r = send(path, headers=auth(world.uids[role]))
+    assert r.status_code == (404 if role == "admin" else 403), (role, path, r.status_code, r.text)
 
 
 @pytest.mark.parametrize("path,role,allowed", _cases(UPDATE))

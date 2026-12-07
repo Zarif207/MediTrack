@@ -32,7 +32,6 @@ def test_malformed_authorization_header_is_401(client, header):
 @pytest.mark.parametrize("token,message", [
     ("expired", "expired"),
     ("revoked", "revoked"),
-    ("disabled", "disabled"),
     ("not-a-jwt", "Invalid authentication token."),
 ])
 def test_bad_tokens_rejected_without_leaking_internals(client, token, message):
@@ -41,6 +40,14 @@ def test_bad_tokens_rejected_without_leaking_internals(client, token, message):
     detail = r.json()["detail"]
     assert message in detail
     assert "secret-internal" not in detail and "segments" not in detail
+
+
+def test_firebase_disabled_account_is_403_suspended_not_401(client):
+    """A disabled Firebase account is blocked, not an expired session."""
+    r = client.get("/auth/me", headers={"Authorization": "Bearer disabled"})
+    assert r.status_code == 403
+    assert r.headers["X-Error-Code"] == "account_suspended"
+    assert "suspended" in r.json()["detail"]
 
 
 def test_certificate_fetch_failure_is_503(client):

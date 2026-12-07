@@ -5,7 +5,8 @@ const MESSAGES = {
   'auth/invalid-credential': 'The email or password is incorrect.',
   'auth/wrong-password': 'The email or password is incorrect.',
   'auth/user-not-found': 'The email or password is incorrect.',
-  'auth/user-disabled': 'This account has been disabled.',
+  // Disabled in Firebase = blocked by an administrator (MediTrack disables it when suspending or removing).
+  'auth/user-disabled': 'Your account has been suspended. Please contact the hospital.',
   'auth/too-many-requests': 'Too many attempts. Wait a few minutes or reset your password.',
   'auth/network-request-failed': 'Network error. Check your connection and try again.',
   'auth/email-already-in-use': 'An account with this email already exists. Try signing in.',

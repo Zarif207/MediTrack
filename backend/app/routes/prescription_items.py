@@ -8,7 +8,8 @@ from app.auth.ownership import can_access, is_scoped, not_found
 from app.models.prescription import Prescription
 from app.database.dependencies import get_db
 from app.models.user_profile import UserProfile
-from app.routes.params import IdPath, IdQuery, Limit, Skip
+from app.routes.params import IdPath, IdQuery, Limit, SearchQuery, Skip
+from app.services.paging import clean_q, set_total
 from app.schemas.prescription_item import (
     PrescriptionItemBulkCreate,
     PrescriptionItemCreate,
@@ -65,17 +66,23 @@ def bulk_create_prescription_items_endpoint(
 
 @router.get("/", response_model=list[PrescriptionItemResponse])
 def list_prescription_items(
+    response: Response,
     current_user: Annotated[UserProfile, Depends(allow_patient_or("prescription_items:read"))],
     skip: Skip = 0,
     limit: Limit = 20,
     prescription_id: IdQuery | None = None,
+    q: SearchQuery = None,
     db: Session = Depends(get_db),
 ):
-    return get_prescription_items(
+    """X-Total-Count: matching rows in the caller's scope. `q`: medicine, patient or Rx #."""
+    rows, total = get_prescription_items(
         db, skip=skip, limit=limit,
         prescription_id=prescription_id,
         owner=current_user if is_scoped(current_user) else None,
+        q=clean_q(q),
     )
+    set_total(response, total)
+    return rows
 
 
 @router.get("/{item_id}", response_model=PrescriptionItemResponse)

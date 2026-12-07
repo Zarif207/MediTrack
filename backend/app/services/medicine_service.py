@@ -1,5 +1,5 @@
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -11,6 +11,7 @@ from app.models.user_profile import UserProfile
 from app.schemas.medicine import MedicineCreate, MedicineUpdate, StockChangeRequest
 from app.services.notification_service import low_stock_event
 from app.services.stock_service import apply_change, lock_medicines
+from app.services.paging import page_of, search_clause
 
 
 def create_medicine(db: Session, data: MedicineCreate, actor_uid: str | None = None) -> Medicine:
@@ -38,26 +39,21 @@ def create_medicine(db: Session, data: MedicineCreate, actor_uid: str | None = N
     return medicine
 
 
-def _like(text: str) -> str:
-    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
-
-
 def get_medicines(
-    db: Session, skip: int = 0, limit: int = 20, q: str | None = None, low_stock: bool = False
-) -> list[Medicine]:
+    db: Session, skip: int = 0, limit: int = 20, q: str | None = None, low_stock: bool = False,
+    out_of_stock: bool = False,
+) -> tuple[list[Medicine], int]:
+    """`q` matches name, generic name or manufacturer. Ordered by name."""
     statement = select(Medicine)
     if q:
-        pattern = _like(q)
-        statement = statement.where(or_(
-            Medicine.medicine_name.ilike(pattern, escape="\\"),
-            Medicine.generic_name.ilike(pattern, escape="\\"),
-            Medicine.manufacturer.ilike(pattern, escape="\\"),
-        ))
+        statement = statement.where(search_clause(
+            q, [Medicine.medicine_name, Medicine.generic_name, Medicine.manufacturer]))
     if low_stock:
         statement = statement.where(Medicine.stock_quantity <= LOW_STOCK_LIMIT)
-    statement = statement.order_by(Medicine.medicine_name, Medicine.medicine_id).offset(skip).limit(limit)
-    return list(db.scalars(statement).all())
+    if out_of_stock:
+        statement = statement.where(Medicine.stock_quantity == 0)
+    return page_of(db, statement, pk=Medicine.medicine_id,
+                   order_by=(Medicine.medicine_name, Medicine.medicine_id), skip=skip, limit=limit)
 
 
 def get_medicine(db: Session, medicine_id: int) -> Medicine | None:

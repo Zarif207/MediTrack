@@ -18,10 +18,13 @@ Design notes:
 - patient_id is a nullable, unique FK to patients.patient_id. It is set when a
   patient-role account completes its own patient profile (POST /patients/me).
 - display_name and email are cached from the Firebase token for display only.
+- account_status is set by an administrator: 'suspended' and 'removed' accounts
+  are refused on every request (app.auth.dependencies.get_current_user).
+  'removed' is a soft delete — the row, the patient file and all history stay.
 """
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -36,6 +39,8 @@ VALID_ROLES = frozenset({
     "pharmacist",
     "accountant",
 })
+
+ACCOUNT_STATUSES = ("active", "suspended", "removed")
 
 # Roles that have patient-level access to health endpoints
 PATIENT_ROLES = frozenset({"patient"})
@@ -54,6 +59,11 @@ class UserProfile(Base):
         ),
         # One account per patient file.
         UniqueConstraint("patient_id", name="uq_user_profiles_patient_id"),
+        CheckConstraint(
+            "account_status IN ('active', 'suspended', 'removed')",
+            name="ck_user_profiles_account_status",
+        ),
+        Index("ix_user_profiles_account_status", "account_status"),
     )
 
     firebase_uid: Mapped[str] = mapped_column(
@@ -112,6 +122,20 @@ class UserProfile(Base):
     # Profile picture: a server-generated storage path, never sent to clients.
     avatar_path: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
     avatar_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+
+    # Set by an administrator (POST /auth/users/{uid}/suspend|unsuspend|remove|restore).
+    account_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="active", server_default=text("'active'"),
+        comment="active | suspended | removed — anything but active is refused on every request",
+    )
+    status_reason: Mapped[str | None] = mapped_column(String(500), nullable=True, default=None)
+    status_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+    # The admin's UID. No FK: the audit value must survive whatever happens to that account.
+    status_changed_by: Mapped[str | None] = mapped_column(String(128), nullable=True, default=None)
+
+    @property
+    def is_active(self) -> bool:
+        return self.account_status == "active"
 
     @property
     def has_avatar(self) -> bool:

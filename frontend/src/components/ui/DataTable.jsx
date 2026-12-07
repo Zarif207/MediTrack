@@ -1,5 +1,10 @@
 /**
- * DataTable — client-side paginated table.
+ * DataTable — paginated table.
+ *
+ * Client mode (default): `rows` is the whole list; the table pages through it.
+ * Server mode (pass `total`): `rows` is one page from the server and is shown
+ * as is. `page` (1-based), `pageSize` and `onPageChange(page)` drive the pager,
+ * and `refreshing` dims the current rows while the next page loads.
  *
  * columns: [{ key, header, render?(row), align?: 'right', className?, primary?: bool, hideOnMobile?: bool }]
  * On screens narrower than `md` each row renders as a compact card (primary
@@ -10,7 +15,7 @@
  * once, e.g. the bill a payment return page sent the user to.
  */
 import { useEffect, useRef, useState } from 'react'
-import { RiArrowLeftSLine, RiArrowRightSLine } from 'react-icons/ri'
+import { RiArrowLeftDoubleLine, RiArrowLeftSLine, RiArrowRightDoubleLine, RiArrowRightSLine } from 'react-icons/ri'
 import { EmptyState, ErrorState, LoadingState } from './States'
 
 const PAGE_SIZE = 25
@@ -19,18 +24,70 @@ function cell(col, row) {
   return col.render ? col.render(row) : (row[col.key] ?? '—')
 }
 
+const pagerButton = 'rounded-md p-1.5 hover:bg-ink-100 disabled:pointer-events-none disabled:opacity-40'
+
+/** "Showing 26–50 of 312" with first / previous / next / last. `page` is 0-based here. */
+function Pager({ page, pageSize, total, onChange, busy }) {
+  const pages = Math.max(1, Math.ceil(total / pageSize))
+  if (total <= pageSize && page === 0) return null
+  const from = Math.min(total, page * pageSize + 1)
+  const to = Math.min(total, (page + 1) * pageSize)
+  const go = (p) => onChange(Math.min(pages - 1, Math.max(0, p)))
+  const first = page <= 0
+  const last = page >= pages - 1
+  return (
+    <nav aria-label="Pagination" className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-100 px-4 py-2.5 text-xs text-ink-500 sm:px-5">
+      <span aria-live="polite">
+        Showing <span className="tabular-nums">{from}–{to}</span> of <span className="tabular-nums">{total.toLocaleString()}</span>
+      </span>
+      <div className="flex items-center gap-0.5" aria-busy={busy || undefined}>
+        <button type="button" onClick={() => go(0)} disabled={first} aria-label="First page" className={pagerButton}>
+          <RiArrowLeftDoubleLine aria-hidden size={18} />
+        </button>
+        <button type="button" onClick={() => go(page - 1)} disabled={first} aria-label="Previous page" className={pagerButton}>
+          <RiArrowLeftSLine aria-hidden size={18} />
+        </button>
+        <span className="px-1.5 tabular-nums" aria-label={`Page ${page + 1} of ${pages}`}>{page + 1} / {pages}</span>
+        <button type="button" onClick={() => go(page + 1)} disabled={last} aria-label="Next page" className={pagerButton}>
+          <RiArrowRightSLine aria-hidden size={18} />
+        </button>
+        <button type="button" onClick={() => go(pages - 1)} disabled={last} aria-label="Last page" className={pagerButton}>
+          <RiArrowRightDoubleLine aria-hidden size={18} />
+        </button>
+      </div>
+    </nav>
+  )
+}
+
+/**
+ * The same pager for card lists that are not tables (1-based `page`). Spread a
+ * usePagedList `table` into it.
+ */
+export function ListPager({ page, pageSize, total, onPageChange, refreshing }) {
+  return <Pager page={Math.max(0, page - 1)} pageSize={pageSize} total={total} busy={refreshing}
+    onChange={(p) => onPageChange(p + 1)} />
+}
+
 export default function DataTable({
   columns, rows, rowKey, loading, error, onRetry, empty, actions, onRowClick, caption, highlightKey,
+  total, page: serverPage, pageSize: serverPageSize, onPageChange, refreshing = false,
 }) {
-  const [page, setPage] = useState(0)
-  const pages = Math.max(1, Math.ceil((rows?.length ?? 0) / PAGE_SIZE))
-  useEffect(() => { if (page > pages - 1) setPage(0) }, [page, pages])
+  const server = total != null
+  const pageSize = server ? (serverPageSize ?? PAGE_SIZE) : PAGE_SIZE
+  const [clientPage, setClientPage] = useState(0)
+  const page = server ? Math.max(0, (serverPage ?? 1) - 1) : clientPage
+  const setPage = server ? (p) => onPageChange?.(p + 1) : setClientPage
+  const count = server ? total : (rows?.length ?? 0)
+  const pages = Math.max(1, Math.ceil(count / pageSize))
+  useEffect(() => { if (!server && clientPage > pages - 1) setClientPage(0) }, [server, clientPage, pages])
 
   const rootRef = useRef(null)
   const flashKey = highlightKey == null || highlightKey === '' ? null : String(highlightKey)
   const flashIndex = flashKey && !loading ? (rows ?? []).findIndex((r) => String(rowKey(r)) === flashKey) : -1
-  // Open the page that holds the highlighted row, then scroll whichever layout is showing.
-  useEffect(() => { if (flashIndex >= 0) setPage(Math.floor(flashIndex / PAGE_SIZE)) }, [flashIndex])
+  // Client mode: open the page that holds the highlighted row. Server mode: the
+  // row is flashed only when it is on the current page. Then scroll whichever
+  // layout is showing.
+  useEffect(() => { if (!server && flashIndex >= 0) setClientPage(Math.floor(flashIndex / PAGE_SIZE)) }, [server, flashIndex])
   useEffect(() => {
     if (flashIndex < 0 || !rootRef.current) return
     const el = [...rootRef.current.querySelectorAll(`[data-row-key="${CSS.escape(flashKey)}"]`)]
@@ -39,18 +96,30 @@ export default function DataTable({
   }, [flashIndex, flashKey, page])
   const flash = (row) => (flashKey && String(rowKey(row)) === flashKey ? 'row-flash' : '')
 
-  if (loading) return <LoadingState rows={6} label="Loading records" />
+  if (loading && !(server && rows?.length)) return <LoadingState rows={6} label="Loading records" />
   if (error) return <ErrorState error={error} onRetry={onRetry} />
-  if (!rows?.length) return empty ?? <EmptyState title="Nothing here yet" />
+  if (!rows?.length) {
+    // A page past the end (e.g. after deleting its last row): offer a way back.
+    if (server && total > 0) {
+      return (
+        <div>
+          <EmptyState title="No rows on this page" />
+          <Pager page={page} pageSize={pageSize} total={total} onChange={setPage} busy={refreshing} />
+        </div>
+      )
+    }
+    return empty ?? <EmptyState title="Nothing here yet" />
+  }
 
-  const visible = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const visible = server ? rows : rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const dim = server && (refreshing || loading)
   const primary = columns.find((c) => c.primary) ?? columns[0]
   const secondary = columns.filter((c) => c !== primary && !c.hideOnMobile)
 
   return (
-    <div ref={rootRef}>
+    <div ref={rootRef} aria-busy={dim || undefined}>
       {/* Desktop / tablet table */}
-      <div className="hidden overflow-x-auto md:block">
+      <div className={`hidden overflow-x-auto transition-opacity md:block ${dim ? 'opacity-60' : ''}`}>
         <table className="w-full text-left text-sm">
           {caption && <caption className="sr-only">{caption}</caption>}
           <thead>
@@ -86,7 +155,7 @@ export default function DataTable({
       </div>
 
       {/* Phone cards */}
-      <ul className="divide-y divide-ink-100 md:hidden">
+      <ul className={`divide-y divide-ink-100 transition-opacity md:hidden ${dim ? 'opacity-60' : ''}`}>
         {visible.map((row) => (
           <li key={rowKey(row)} data-row-key={rowKey(row)} className={`px-4 py-3.5 ${flash(row)}`}>
             <div className="flex items-start justify-between gap-3">
@@ -108,24 +177,7 @@ export default function DataTable({
         ))}
       </ul>
 
-      {pages > 1 && (
-        <nav aria-label="Pagination" className="flex items-center justify-between border-t border-ink-100 px-4 py-2.5 text-xs text-ink-500 sm:px-5">
-          <span>
-            {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, rows.length)} of {rows.length}
-          </span>
-          <div className="flex items-center gap-1">
-            <button type="button" onClick={() => setPage((p) => p - 1)} disabled={page === 0}
-              aria-label="Previous page" className="rounded-md p-1.5 hover:bg-ink-100 disabled:opacity-40">
-              <RiArrowLeftSLine aria-hidden size={18} />
-            </button>
-            <span className="px-1 tabular-nums">{page + 1} / {pages}</span>
-            <button type="button" onClick={() => setPage((p) => p + 1)} disabled={page >= pages - 1}
-              aria-label="Next page" className="rounded-md p-1.5 hover:bg-ink-100 disabled:opacity-40">
-              <RiArrowRightSLine aria-hidden size={18} />
-            </button>
-          </div>
-        </nav>
-      )}
+      <Pager page={page} pageSize={pageSize} total={count} onChange={setPage} busy={dim} />
     </div>
   )
 }

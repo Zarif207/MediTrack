@@ -23,6 +23,9 @@
  *   clearLinkResult()
  *   authError     an error from finishing a redirect sign-in, or null; clearAuthError()
  *   redirectReturnTo  where to go after a redirect sign-in completes, or null
+ *   blocked       { code, message } | null — an administrator blocked or removed
+ *                 this account; the provider then shows AccountBlocked instead of
+ *                 the app until the person signs out
  *
  * Social sign-in creates the account through the same /auth/register call as
  * email sign-up (onAuthStateChanged → loadProfile); the server takes the name
@@ -43,8 +46,10 @@ import {
   signOut as firebaseSignOut,
   updateProfile,
 } from 'firebase/auth'
+import { useNavigate } from 'react-router'
 import { auth, isFirebaseConfigured } from '../services/firebase'
-import { authApi, SESSION_EXPIRED_EVENT } from '../services/api'
+import { ACCOUNT_BLOCKED_EVENT, authApi, SESSION_EXPIRED_EVENT } from '../services/api'
+import AccountBlocked from '../components/AccountBlocked'
 import { AuthContext } from './useAuth'
 
 const PROVIDERS = {
@@ -83,6 +88,9 @@ export function AuthProvider({ children }) {
   const [status, setStatus] = useState(isFirebaseConfigured ? 'loading' : 'signed-out')
   const [profileError, setProfileError] = useState(null)
   const [sessionExpired, setSessionExpired] = useState(false)
+  const [blocked, setBlocked] = useState(null)
+  const navigate = useNavigate()
+  const [leaving, setLeaving] = useState(false)
   // Display name chosen at sign-up, sent with the first /auth/register call.
   const pendingName = useRef(null)
   // The picture is fetched with the token (no plain URL exists) and cached as
@@ -136,6 +144,14 @@ export function AuthProvider({ children }) {
       }
     })
   }, [loadProfile])
+
+  // Any API response saying the account is blocked or removed. Not the
+  // session-expired flow: signing in again would only be refused again.
+  useEffect(() => {
+    const onBlocked = (e) => setBlocked((b) => b ?? e.detail)
+    window.addEventListener(ACCOUNT_BLOCKED_EVENT, onBlocked)
+    return () => window.removeEventListener(ACCOUNT_BLOCKED_EVENT, onBlocked)
+  }, [])
 
   useEffect(() => {
     const onExpired = () => {
@@ -261,6 +277,17 @@ export function AuthProvider({ children }) {
     if (auth) await firebaseSignOut(auth)
   }, [])
 
+  const leaveBlocked = useCallback(async () => {
+    setLeaving(true)
+    try {
+      if (auth) await firebaseSignOut(auth)
+    } finally {
+      setLeaving(false)
+      setBlocked(null)
+      navigate('/auth/sign-in', { replace: true })
+    }
+  }, [navigate])
+
   const sendPasswordReset = useCallback(async (email) => {
     if (!auth) throw new Error('Password reset is not configured for this installation.')
     await sendPasswordResetEmail(auth, email)
@@ -293,6 +320,7 @@ export function AuthProvider({ children }) {
       authError,
       clearAuthError: () => setAuthError(null),
       redirectReturnTo,
+      blocked,
       signUp,
       signOut,
       sendPasswordReset,
@@ -303,8 +331,14 @@ export function AuthProvider({ children }) {
       removeAvatar,
     }
   }, [user, profile, status, profileError, sessionExpired, signIn, signInWithProvider, pendingLink,
-    clearPendingLink, linkResult, authError, redirectReturnTo, signUp, signOut,
+    clearPendingLink, linkResult, authError, redirectReturnTo, blocked, signUp, signOut,
     sendPasswordReset, loadProfile, updateDisplayName, avatarUrl, setAvatar, removeAvatar])
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+  return (
+    <AuthContext.Provider value={value}>
+      {blocked
+        ? <AccountBlocked code={blocked.code} message={blocked.message} onSignOut={leaveBlocked} signingOut={leaving} />
+        : children}
+    </AuthContext.Provider>
+  )
 }

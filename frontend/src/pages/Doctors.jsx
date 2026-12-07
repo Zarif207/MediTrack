@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { RiAddLine, RiDeleteBinLine, RiPencilLine, RiStethoscopeLine } from 'react-icons/ri'
 import { departmentsApi, doctorsApi } from '../services/api'
 import { useAsync } from '../hooks/useAsync'
+import { usePagedList } from '../hooks/usePagedList'
 import { useForm } from '../hooks/useForm'
 import { useAuth } from '../context/useAuth'
 import { useToast } from '../components/ui/useToast'
@@ -36,25 +37,19 @@ export default function Doctors() {
   const { notify } = useToast()
   const canWrite = can('doctors:write')
   const canDelete = can('doctors:delete')
-  const { data, loading, error, reload } = useAsync(() => Promise.all([doctorsApi.listAll(), departmentsApi.listAll()]), [])
-  const [doctors, departments] = data ?? [[], []]
+  // Departments: for the filter, the form and the department column.
+  const { data } = useAsync(() => departmentsApi.listAll(), [])
+  const departments = useMemo(() => data ?? [], [data])
   const deptName = useMemo(() => Object.fromEntries(departments.map((d) => [d.department_id, d.department_name])), [departments])
 
   const [search, setSearch] = useState('')
   const [dept, setDept] = useState('')
+  const list = usePagedList(doctorsApi.page, { search, filters: { department_id: dept } })
   const [editing, setEditing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState(null)
   const form = useForm(EMPTY)
-
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return doctors
-      .filter((d) => !dept || String(d.department_id) === dept)
-      .filter((d) => !q || [doctorName(d), d.specialization, d.email, deptName[d.department_id]]
-        .some((v) => v?.toLowerCase().includes(q)))
-  }, [doctors, dept, search, deptName])
 
   function openForm(d) {
     setFormError(null)
@@ -73,7 +68,7 @@ export default function Doctors() {
       if (editing === 'new') { await doctorsApi.create(body); notify('Doctor added.') }
       else { await doctorsApi.update(editing.doctor_id, body); notify('Doctor updated.') }
       setEditing(null)
-      reload()
+      list.reload()
     } catch (err) {
       setFormError(err.status === 409 ? 'Another doctor already uses this email or license number.' : form.applyServerErrors(err))
     } finally {
@@ -88,7 +83,7 @@ export default function Doctors() {
       await doctorsApi.remove(deleting.doctor_id)
       setDeleting(null)
       notify('Doctor removed.')
-      reload()
+      list.reload()
     } catch (err) {
       setFormError(err.status === 409 ? 'This doctor has appointments on record and cannot be removed.' : err.message)
     } finally {
@@ -101,7 +96,7 @@ export default function Doctors() {
       <PageHeader title="Doctors" description="Clinicians, their departments and contact details."
         actions={canWrite && <Button icon={RiAddLine} onClick={() => openForm('new')}>Add doctor</Button>} />
       <Panel>
-        <Toolbar count={!loading && !error ? plural(rows.length, 'doctor') : undefined}>
+        <Toolbar count={!list.loading && !list.error ? plural(list.total, 'doctor') : undefined}>
           <SearchInput value={search} onChange={setSearch} placeholder="Name, specialization or email" className="sm:w-72" />
           <FilterSelect label="Department" value={dept} onChange={setDept}>
             <option value="">All departments</option>
@@ -109,7 +104,7 @@ export default function Doctors() {
           </FilterSelect>
         </Toolbar>
         <DataTable
-          caption="Doctors" loading={loading} error={error} onRetry={reload} rows={rows} rowKey={(d) => d.doctor_id}
+          caption="Doctors" {...list.table} rowKey={(d) => d.doctor_id}
           empty={<EmptyState icon={RiStethoscopeLine} title="No doctors found" />}
           columns={[
             { key: 'name', header: 'Doctor', primary: true, render: (d) => (

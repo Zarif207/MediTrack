@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth.ownership import owned_appointment_clause
 from app.models.appointment import Appointment
 from app.models.medical_record import MedicalRecord
+from app.models.patient import Patient
 from app.models.prescription import Prescription
 from app.models.prescription_item import PrescriptionItem
 from app.models.user_profile import UserProfile
@@ -15,6 +16,7 @@ from app.schemas.prescription import PrescriptionCreate, PrescriptionUpdate
 from app.services.notification_service import prescription_event
 from app.services.prescription_item_service import create_prescription_items_bulk, return_item_stock
 from app.services.stock_service import lock_medicines
+from app.services.paging import full_name, page_of, search_clause
 
 _RECORD_DETAILS = (
     selectinload(Prescription.medical_record)
@@ -68,25 +70,34 @@ def get_prescriptions(
     limit: int = 20,
     record_id: int | None = None,
     owner: UserProfile | None = None,
-) -> list[Prescription]:
-    """List prescriptions. When `owner` is given, only that patient's are returned."""
-    statement = (
-        select(Prescription)
-        .options(*_RECORD_DETAILS)
-        .order_by(Prescription.prescription_id)
-    )
-
-    if owner is not None:
+    q: str | None = None,
+    newest_first: bool = False,
+) -> tuple[list[Prescription], int]:
+    """
+    List prescriptions. When `owner` is given, only that patient's are returned
+    and counted. `q` matches the patient, the instructions, or #ID.
+    """
+    statement = select(Prescription)
+    if owner is not None or q:
         statement = (
             statement.join(MedicalRecord, Prescription.record_id == MedicalRecord.record_id)
             .join(Appointment, MedicalRecord.appointment_id == Appointment.appointment_id)
-            .where(owned_appointment_clause(owner))
         )
-
+    if owner is not None:
+        statement = statement.where(owned_appointment_clause(owner))
     if record_id is not None:
         statement = statement.where(Prescription.record_id == record_id)
-
-    return list(db.scalars(statement.offset(skip).limit(limit)).all())
+    if q:
+        statement = (
+            statement.outerjoin(Patient, Appointment.patient_id == Patient.patient_id)
+            .outerjoin(UserProfile, Appointment.firebase_uid == UserProfile.firebase_uid)
+            .where(search_clause(q, [full_name(Patient.first_name, Patient.last_name), UserProfile.display_name, UserProfile.email, Prescription.instructions],
+                                 [Prescription.prescription_id]))
+        )
+    order = ((Prescription.prescription_date.desc(), Prescription.prescription_id.desc()) if newest_first
+             else (Prescription.prescription_id,))
+    return page_of(db, statement, pk=Prescription.prescription_id, order_by=order, skip=skip, limit=limit,
+                   options=(*_RECORD_DETAILS, selectinload(Prescription.prescription_items)))
 
 
 def get_prescription(

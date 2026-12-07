@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { RiBillLine } from 'react-icons/ri'
 import { billsApi } from '../../services/api'
 import { useAsync } from '../../hooks/useAsync'
+import { usePagedList } from '../../hooks/usePagedList'
 import PageHeader from '../../components/ui/PageHeader'
 import Panel from '../../components/ui/Panel'
 import DataTable from '../../components/ui/DataTable'
@@ -15,28 +16,27 @@ import PayButton from '../../components/billing/PayButton'
 import { Alert } from '../../components/ui/States'
 
 export default function MyBills() {
-  const { data, loading, error, reload } = useAsync(() => Promise.all([billsApi.listAll(), billsApi.summary()]), [])
-  const [allBills, summary] = data ?? [[], null]
+  const list = usePagedList(billsApi.page, { filters: { newest_first: true } })
+  // Totals and the pending list cover every bill, not just this page.
+  const extras = useAsync(() => Promise.all([billsApi.totals(), billsApi.summary()]), [list.queryKey])
+  const [totals, summary] = extras.data ?? [null, null]
+  const reload = list.reload
   const [payError, setPayError] = useState(null)
   const highlight = useHighlightParam()
-  const bills = [...allBills].sort((a, b) => b.issued_at.localeCompare(a.issued_at))
-  const outstanding = bills
-    .filter((b) => b.payment_status === 'pending')
-    .reduce((sum, b) => sum + Number.parseFloat(b.amount), 0)
 
   return (
     <>
       <PageHeader title="Bills" description="Charges for your visits and their payment status." />
       <PaymentReturnNotice onConfirmed={reload} />
-      {!loading && !error && bills.length > 0 && (
+      {totals && totals.count > 0 && (
         <div className="mb-6 grid gap-3 sm:grid-cols-2">
           <div className="rounded-lg border border-ink-100 bg-surface px-4 py-3.5">
             <p className="text-xs text-ink-500">Outstanding</p>
-            <p className="mt-1 text-xl font-semibold tabular-nums">{formatCurrency(outstanding)}</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums">{formatCurrency(totals.pending)}</p>
           </div>
           <div className="rounded-lg border border-ink-100 bg-surface px-4 py-3.5">
             <p className="text-xs text-ink-500">Bills on record</p>
-            <p className="mt-1 text-xl font-semibold tabular-nums">{bills.length}</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums">{totals.count}</p>
           </div>
         </div>
       )}
@@ -49,10 +49,7 @@ export default function MyBills() {
       <Panel title="Payment history">
         <DataTable
           caption="Your bills"
-          loading={loading}
-          error={error}
-          onRetry={reload}
-          rows={bills}
+          {...list.table}
           rowKey={(b) => b.bill_id} highlightKey={highlight}
           actions={summary ? (b) => (b.payment_status === 'pending'
             ? <PayButton billId={b.bill_id} enabled={summary.online_payment_enabled} onError={setPayError} />

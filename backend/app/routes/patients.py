@@ -9,7 +9,8 @@ from app.auth.permissions import has_permission
 from app.database.dependencies import get_db
 from app.models.patient import Patient
 from app.models.user_profile import UserProfile
-from app.routes.params import IdPath, Limit, Skip
+from app.routes.params import IdPath, Limit, SearchQuery, Skip
+from app.services.paging import clean_q, set_total
 from app.schemas.patient import (
     PatientCreate,
     PatientResponse,
@@ -79,19 +80,24 @@ def create_patient_endpoint(
 
 @router.get("/", response_model=list[PatientResponse])
 def list_patients(
+    response: Response,
     current_user: Annotated[UserProfile, Depends(allow_patient_or("patients:read"))],
     skip: Skip = 0,
     limit: Limit = 20,
+    q: SearchQuery = None,
     db: Session = Depends(get_db),
 ):
+    """X-Total-Count: matching rows. `q`: name, phone, email or #ID."""
     # Patients only ever see the clinical record linked to their own account.
     if is_patient(current_user):
-        if current_user.patient_id is None or skip > 0:
+        if current_user.patient_id is None:
+            set_total(response, 0)
             return []
-        record = get_patient(db, current_user.patient_id)
-        return [_visible(current_user, record)] if record else []
-
-    return [_visible(current_user, p) for p in get_patients(db, skip=skip, limit=limit)]
+        rows, total = get_patients(db, skip=skip, limit=limit, q=clean_q(q), only_id=current_user.patient_id)
+    else:
+        rows, total = get_patients(db, skip=skip, limit=limit, q=clean_q(q))
+    set_total(response, total)
+    return [_visible(current_user, p) for p in rows]
 
 
 @router.get("/{patient_id}", response_model=PatientResponse)

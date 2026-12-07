@@ -42,7 +42,10 @@ def test_upgrades_an_older_schema_and_keeps_rows():
             " ('MIGRATE_OLD_USER', 'user', :t)"),
             {"t": datetime.now()})
         # Roll the schema back to before doctor links, ownership guards and Stripe.
-        conn.execute(text("DROP TABLE stripe_events, bill_payments, appointment_attachments, notifications, stock_movements"))
+        conn.execute(text("DROP TABLE stripe_events, bill_payments, appointment_attachments, notifications, "
+                          "stock_movements, user_account_events"))
+        conn.execute(text("ALTER TABLE user_profiles DROP COLUMN account_status, DROP COLUMN status_reason, "
+                          "DROP COLUMN status_changed_at, DROP COLUMN status_changed_by"))
         conn.execute(text("ALTER TABLE user_profiles DROP COLUMN doctor_id"))
         conn.execute(text("DROP INDEX uq_appointments_doctor_active_slot"))
         conn.execute(text("ALTER TABLE user_profiles DROP CONSTRAINT ck_user_profiles_role"))
@@ -58,13 +61,16 @@ def test_upgrades_an_older_schema_and_keeps_rows():
     assert {"nid", "birth_certificate_no"} <= _patient_columns()
     assert IDENTITY_CONSTRAINTS <= _schema()[3]
     assert "uq_user_profiles_patient_id" in _schema()[3]
-    assert {"appointment_attachments", "notifications", "stock_movements"} <= _schema()[0]
+    assert {"appointment_attachments", "notifications", "stock_movements", "user_account_events"} <= _schema()[0]
+    assert {"account_status", "status_reason", "status_changed_at", "status_changed_by"} <= _schema()[1]
     assert {"avatar_path", "avatar_updated_at"} <= _schema()[1]
     with engine.connect() as conn:
         assert conn.execute(text(
             "SELECT role FROM user_profiles WHERE firebase_uid = 'MIGRATE_KEEP'")).scalar() == "admin"
         assert conn.execute(text(
             "SELECT role FROM user_profiles WHERE firebase_uid = 'MIGRATE_OLD_USER'")).scalar() == "patient"
+        # Existing accounts come back active.
+        assert set(conn.execute(text("SELECT account_status FROM user_profiles")).scalars()) == {"active"}
 
 
 def test_blood_group_check_stops_on_invalid_rows_without_changes(capsys):
@@ -268,3 +274,52 @@ def test_vercel_build_inspect_reports_and_stops_without_migrating(monkeypatch, c
         vercel_build.main()
     out = capsys.readouterr().out
     assert repr(engine.url.database) in out and "user_profiles:" in out
+
+
+ACCOUNT_STATUS_COLUMNS = {"account_status", "status_reason", "status_changed_at", "status_changed_by"}
+
+
+def test_user_account_status_rollback_rerun_and_idempotent(capsys):
+    from migrations import user_account_status
+
+    before = _schema()
+    assert ACCOUNT_STATUS_COLUMNS <= before[1]
+    assert "ck_user_profiles_account_status" in before[3] and "ix_user_profiles_account_status" in before[2]
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO user_profiles (firebase_uid, role, created_at) VALUES ('MIG_ACCT', 'doctor', :t)"),
+                     {"t": datetime.now()})
+        # Documented rollback (the audit table is kept; only its own DROP is optional).
+        conn.execute(text("DROP INDEX IF EXISTS ix_user_profiles_account_status"))
+        conn.execute(text("ALTER TABLE user_profiles DROP CONSTRAINT IF EXISTS ck_user_profiles_account_status"))
+        conn.execute(text("ALTER TABLE user_profiles DROP COLUMN IF EXISTS account_status, "
+                          "DROP COLUMN IF EXISTS status_reason, DROP COLUMN IF EXISTS status_changed_at, "
+                          "DROP COLUMN IF EXISTS status_changed_by"))
+    assert not ACCOUNT_STATUS_COLUMNS & _schema()[1]
+
+    user_account_status.main()  # re-run after rollback
+    out = capsys.readouterr().out
+    assert "✓ Added user_profiles.account_status." in out and "✓ Created ix_user_profiles_account_status." in out
+    assert _schema() == before
+    with engine.connect() as conn:
+        row = conn.execute(text("SELECT role, account_status FROM user_profiles WHERE firebase_uid = 'MIG_ACCT'")).one()
+        assert tuple(row) == ("doctor", "active")
+        import pytest
+        from sqlalchemy.exc import IntegrityError
+        with pytest.raises(IntegrityError):
+            conn.execute(text("UPDATE user_profiles SET account_status = 'deleted' WHERE firebase_uid = 'MIG_ACCT'"))
+        conn.rollback()
+        with pytest.raises(IntegrityError):
+            conn.execute(text("UPDATE user_profiles SET account_status = NULL WHERE firebase_uid = 'MIG_ACCT'"))
+        conn.rollback()
+
+    # A column left nullable by an interrupted run is backfilled and tightened.
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE user_profiles ALTER COLUMN account_status DROP NOT NULL"))
+        conn.execute(text("UPDATE user_profiles SET account_status = NULL WHERE firebase_uid = 'MIG_ACCT'"))
+    user_account_status.main()
+    assert "✓ Accounts set to 'active' (were NULL): 1" in capsys.readouterr().out
+
+    user_account_status.main()  # second run: nothing to do
+    out = capsys.readouterr().out
+    assert "✓" not in out and "· user_profiles.account_status already exists." in out
+    assert _schema() == before

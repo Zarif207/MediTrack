@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { RiAddLine, RiDeleteBinLine, RiPencilLine, RiUserHeartLine } from 'react-icons/ri'
 import { patientsApi } from '../services/api'
-import { useAsync } from '../hooks/useAsync'
+import { usePagedList } from '../hooks/usePagedList'
 import { blankToNull, useForm } from '../hooks/useForm'
 import { useAuth } from '../context/useAuth'
 import { useToast } from '../components/ui/useToast'
@@ -34,8 +34,8 @@ export default function Patients() {
   const canDelete = can('patients:delete')
   const canSeeIdentity = can('patients:identity')
 
-  const { data, loading, error, reload } = useAsync(() => patientsApi.listAll(), [])
   const [search, setSearch] = useState('')
+  const list = usePagedList(patientsApi.page, { search })
   const [editing, setEditing] = useState(null)
   const [viewing, setViewing] = useState(null)
   const [deleting, setDeleting] = useState(null)
@@ -44,12 +44,6 @@ export default function Patients() {
   const form = useForm(EMPTY)
   // Last complete age group of the DOB field, to notice when an edit flips it.
   const lastAgeGroup = useRef(null)
-
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return (data ?? []).filter((p) => !q || [fullName(p), p.phone, p.email, String(p.patient_id)]
-      .some((v) => v?.toLowerCase().includes(q)))
-  }, [data, search])
 
   function openForm(p) {
     setFormError(null)
@@ -98,7 +92,7 @@ export default function Patients() {
         notify('Patient updated.')
       }
       setEditing(null)
-      reload()
+      list.reload()
     } catch (err) {
       setFormError(form.applyServerErrors(err))
     } finally {
@@ -113,7 +107,7 @@ export default function Patients() {
       await patientsApi.remove(deleting.patient_id)
       setDeleting(null)
       notify('Patient deleted.')
-      reload()
+      list.reload()
     } catch (err) {
       setFormError(err.status === 409
         ? 'This patient has appointments or bills on file, so the record cannot be deleted.'
@@ -131,15 +125,12 @@ export default function Patients() {
         actions={canWrite && <Button icon={RiAddLine} onClick={() => openForm('new')}>Add patient</Button>}
       />
       <Panel>
-        <Toolbar count={!loading && !error ? plural(rows.length, 'patient') : undefined}>
+        <Toolbar count={!list.loading && !list.error ? plural(list.total, 'patient') : undefined}>
           <SearchInput value={search} onChange={setSearch} placeholder="Name, phone, email or #ID" className="sm:w-80" />
         </Toolbar>
         <DataTable
           caption="Patients"
-          loading={loading}
-          error={error}
-          onRetry={reload}
-          rows={rows}
+          {...list.table}
           rowKey={(p) => p.patient_id}
           onRowClick={setViewing}
           empty={<EmptyState icon={RiUserHeartLine} title={search ? 'No patients match your search' : 'No patient files yet'}

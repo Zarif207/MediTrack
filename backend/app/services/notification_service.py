@@ -53,7 +53,9 @@ def notify(
 # ── Recipient lookups ─────────────────────────────────────────────────────────
 
 def role_uids(db: Session, role: str) -> list[str]:
-    return list(db.scalars(select(UserProfile.firebase_uid).where(UserProfile.role == role)))
+    """Active accounts with this role; suspended or removed accounts are not notified."""
+    return list(db.scalars(select(UserProfile.firebase_uid).where(
+        UserProfile.role == role, UserProfile.account_status == "active")))
 
 
 def patient_file_uids(db: Session, patient_id: int | None) -> list[str]:
@@ -156,6 +158,19 @@ def role_event(db: Session, profile: UserProfile, *, actor_uid: str | None) -> N
     notify(db, [profile.firebase_uid], kind="role_changed", actor_uid=actor_uid,
            title="Your access changed", body=f"Your role is now {ROLE_NAMES.get(profile.role, profile.role)}.",
            section="/dashboard")
+
+
+_ACCOUNT_VERBS = {"suspend": "blocked", "unsuspend": "unblocked", "remove": "removed", "restore": "restored"}
+
+
+def account_status_event(db: Session, profile: UserProfile, *, action: str, actor_uid: str | None) -> None:
+    """Tell the other administrators that an account was blocked, unblocked, removed or restored."""
+    who = profile.display_name or profile.email or profile.firebase_uid
+    admins = [uid for uid in role_uids(db, "admin") if uid not in (actor_uid, profile.firebase_uid)]
+    notify(db, admins, kind="account_status", actor_uid=actor_uid,
+           title=f"Account {_ACCOUNT_VERBS[action]}",
+           body=f"{who} ({ROLE_NAMES.get(profile.role, profile.role)}) was {_ACCOUNT_VERBS[action]}.",
+           section="/admin/users")
 
 
 def profile_completed_event(db: Session, profile: UserProfile, patient) -> None:

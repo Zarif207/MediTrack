@@ -9,6 +9,7 @@ from app.models.appointment import Appointment
 from app.models.patient import Patient
 from app.models.user_profile import UserProfile
 from app.services.notification_service import profile_completed_event
+from app.services.paging import full_name, page_of, search_clause
 from app.schemas.patient import (
     PatientCreate,
     PatientSelfCreate,
@@ -49,14 +50,18 @@ def create_patient(db: Session, data: PatientCreate) -> Patient:
     return patient
 
 
-def get_patients(db: Session, skip: int = 0, limit: int = 20) -> list[Patient]:
-    statement = (
-        select(Patient)
-        .order_by(Patient.patient_id)
-        .offset(skip)
-        .limit(limit)
-    )
-    return list(db.scalars(statement).all())
+def get_patients(
+    db: Session, skip: int = 0, limit: int = 20, q: str | None = None, only_id: int | None = None,
+) -> tuple[list[Patient], int]:
+    """`q` matches name, phone, email or #ID. `only_id` limits the list to one file (a patient's own)."""
+    stmt = select(Patient)
+    if only_id is not None:
+        stmt = stmt.where(Patient.patient_id == only_id)
+    if q:
+        stmt = stmt.where(search_clause(
+            q, [full_name(Patient.first_name, Patient.last_name), Patient.phone, Patient.email],
+            [Patient.patient_id]))
+    return page_of(db, stmt, pk=Patient.patient_id, order_by=(Patient.patient_id,), skip=skip, limit=limit)
 
 
 def get_patient(db: Session, patient_id: int) -> Patient | None:

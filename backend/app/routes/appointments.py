@@ -15,7 +15,7 @@ the verified ID token and the account's patient file; the body cannot choose
 either. Bookings made before profiles were required may still have no patient
 file; completing the profile attaches them.
 """
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
@@ -29,7 +29,8 @@ from app.auth.dependencies import (
 from app.auth.ownership import can_access, is_patient, is_scoped, not_found, owns_appointment
 from app.database.dependencies import get_db
 from app.models.user_profile import UserProfile
-from app.routes.params import IdPath, IdQuery, Limit, Skip
+from app.routes.params import IdPath, IdQuery, Limit, SearchQuery, Skip
+from app.services.paging import clean_q, set_total
 from app.schemas.appointment import (
     AppointmentCreate,
     AppointmentResponse,
@@ -75,30 +76,37 @@ def create_appointment_endpoint(
 
 @router.get("/", response_model=list[AppointmentResponse])
 def list_appointments(
+    response: Response,
     current_user: Annotated[UserProfile, Depends(allow_patient_or("appointments:read"))],
     skip: Skip = 0,
     limit: Limit = 20,
     patient_id: IdQuery | None = None,
     doctor_id: IdQuery | None = None,
     appointment_status: AppointmentStatus | None = None,
+    q: SearchQuery = None,
+    when: Literal["upcoming", "today", "past"] | None = None,
+    view: Literal["upcoming", "history"] | None = None,
+    newest_first: bool = False,
     db: Session = Depends(get_db),
 ):
+    """
+    X-Total-Count: matching rows in the caller's scope. `q`: patient, doctor,
+    reason or #ID. `when`: upcoming (today and later) / today / past.
+    """
+    common = dict(skip=skip, limit=limit, doctor_id=doctor_id, appointment_status=appointment_status,
+                  q=clean_q(q), when=when, view=view, newest_first=newest_first)
     if is_patient(current_user):
         # patient_id from the query string is ignored for patients.
-        return get_appointments(
-            db, skip=skip, limit=limit,
-            doctor_id=doctor_id,
-            appointment_status=appointment_status,
-            owner=current_user,
+        rows, total = get_appointments(db, owner=current_user, **common)
+    else:
+        rows, total = get_appointments(
+            db, patient_id=patient_id,
+            # Doctors see only appointments with the doctor record linked to them.
+            owner=current_user if is_scoped(current_user) else None,
+            **common,
         )
-    return get_appointments(
-        db, skip=skip, limit=limit,
-        patient_id=patient_id,
-        doctor_id=doctor_id,
-        appointment_status=appointment_status,
-        # Doctors see only appointments with the doctor record linked to them.
-        owner=current_user if is_scoped(current_user) else None,
-    )
+    set_total(response, total)
+    return rows
 
 
 @router.get("/{appointment_id}", response_model=AppointmentResponse)

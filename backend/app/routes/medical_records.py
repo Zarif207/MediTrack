@@ -8,7 +8,8 @@ from app.auth.ownership import can_access, is_scoped, not_found
 from app.models.appointment import Appointment
 from app.database.dependencies import get_db
 from app.models.user_profile import UserProfile
-from app.routes.params import IdPath, IdQuery, Limit, Skip
+from app.routes.params import IdPath, IdQuery, Limit, SearchQuery, Skip
+from app.services.paging import clean_q, set_total
 from app.schemas.medical_record import (
     MedicalRecordCreate,
     MedicalRecordResponse,
@@ -39,17 +40,24 @@ def create_medical_record_endpoint(
 
 @router.get("/", response_model=list[MedicalRecordResponse])
 def list_medical_records(
+    response: Response,
     current_user: Annotated[UserProfile, Depends(allow_patient_or("medical_records:read"))],
     skip: Skip = 0,
     limit: Limit = 20,
     appointment_id: IdQuery | None = None,
+    q: SearchQuery = None,
+    newest_first: bool = False,
     db: Session = Depends(get_db),
 ):
-    return get_medical_records(
+    """X-Total-Count: matching rows in the caller's scope. `q`: patient, diagnosis, symptoms or #ID."""
+    rows, total = get_medical_records(
         db, skip=skip, limit=limit,
         appointment_id=appointment_id,
         owner=current_user if is_scoped(current_user) else None,
+        q=clean_q(q), newest_first=newest_first,
     )
+    set_total(response, total)
+    return rows
 
 
 @router.get("/{record_id}", response_model=MedicalRecordResponse)

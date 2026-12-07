@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { RiAddLine, RiBillLine, RiDeleteBinLine, RiPencilLine } from 'react-icons/ri'
 import { appointmentsApi, billsApi, patientsApi } from '../services/api'
 import { optional, useAsync } from '../hooks/useAsync'
+import { usePagedList } from '../hooks/usePagedList'
 import { useForm } from '../hooks/useForm'
 import { useAuth } from '../context/useAuth'
 import { useToast } from '../components/ui/useToast'
@@ -32,37 +33,32 @@ export default function Bills() {
   const highlight = useHighlightParam()
   const canWrite = can('bills:write')
   const canDelete = can('bills:delete')
-  const { data, loading, error, reload } = useAsync(() => Promise.all([
-    billsApi.listAll(),
-    can('patients:read') ? optional(patientsApi.listAll()) : [],
-    can('appointments:read') ? optional(appointmentsApi.listAll()) : [],
-    billsApi.summary(),
-  ]), [])
-  const [bills, patients, appointments, summary] = data ?? [[], [], [], null]
-  const patientById = useMemo(() => Object.fromEntries(patients.map((p) => [p.patient_id, p])), [patients])
-
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
+  const list = usePagedList(billsApi.page, { search, filters: { payment_status: status, newest_first: true } })
+  // Totals over every matching bill (not just this page), and the pending / fully-paid summary.
+  const totals = useAsync(() => billsApi.totals({ q: list.query.q, payment_status: list.query.payment_status }), [list.queryKey])
+  const summaryLoad = useAsync(() => billsApi.summary(), [list.queryKey])
+  const summary = summaryLoad.data ?? null
+  const reload = list.reload
+
   const [editing, setEditing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState(null)
   const form = useForm(EMPTY)
 
-  const billed = useMemo(() => new Set(bills.map((b) => b.appointment_id)), [bills])
+  // Pickers for "Issue bill": loaded only while that form is open.
+  const issuing = editing === 'new'
+  const pickers = useAsync(() => (issuing ? Promise.all([
+    can('patients:read') ? optional(patientsApi.listAll()) : [],
+    can('appointments:read') ? optional(appointmentsApi.listAll()) : [],
+    billsApi.listAll(),
+  ]) : Promise.resolve([[], [], []])), [issuing])
+  const [patients, appointments, allBills] = pickers.data ?? [[], [], []]
+  const billed = useMemo(() => new Set(allBills.map((b) => b.appointment_id)), [allBills])
   const billable = appointments.filter((a) =>
     String(a.patient_id) === form.values.patient_id && !['cancelled', 'no_show'].includes(a.status) && !billed.has(a.appointment_id))
-
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return [...bills]
-      .sort((a, b) => b.issued_at.localeCompare(a.issued_at))
-      .filter((b) => !status || b.payment_status === status)
-      .filter((b) => !q || [fullName(patientById[b.patient_id]), String(b.bill_id), String(b.appointment_id), b.payment_method]
-        .some((v) => v?.toLowerCase().includes(q)))
-  }, [bills, status, search, patientById])
-
-  const totals = useMemo(() => rows.reduce((t, b) => ({ ...t, [b.payment_status]: (t[b.payment_status] ?? 0) + Number.parseFloat(b.amount) }), {}), [rows])
 
   function openForm(b) {
     setFormError(null)
@@ -122,12 +118,12 @@ export default function Bills() {
         actions={canWrite && <Button icon={RiAddLine} onClick={() => openForm('new')}>Issue bill</Button>} />
       <PaymentReturnNotice onConfirmed={reload} />
       {summary && <PendingReminder summary={summary} />}
-      {!loading && !error && bills.length > 0 && (
+      {totals.data && (totals.data.count > 0 || status || search) && (
         <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {Object.entries(STATUSES).map(([k, label]) => (
             <div key={k} className="rounded-lg border border-ink-100 bg-surface px-4 py-3.5">
               <p className="text-xs text-ink-500">{label}{status || search ? ' (filtered)' : ''}</p>
-              <p className="mt-1 text-xl font-semibold tabular-nums">{formatCurrency(totals[k] ?? 0)}</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums">{formatCurrency(totals.data[k] ?? 0)}</p>
             </div>
           ))}
         </div>
@@ -140,7 +136,7 @@ export default function Bills() {
         </div>
       )}
       <Panel title="All bills">
-        <Toolbar count={!loading && !error ? plural(rows.length, 'bill') : undefined}>
+        <Toolbar count={!list.loading && !list.error ? plural(list.total, 'bill') : undefined}>
           <SearchInput value={search} onChange={setSearch} placeholder="Patient, bill # or appointment #" className="sm:w-80" />
           <FilterSelect label="Payment status" value={status} onChange={setStatus}>
             <option value="">Any status</option>
@@ -148,11 +144,11 @@ export default function Bills() {
           </FilterSelect>
         </Toolbar>
         <DataTable
-          caption="Bills" loading={loading} error={error} onRetry={reload} rows={rows} rowKey={(b) => b.bill_id} highlightKey={highlight}
+          caption="Bills" {...list.table} rowKey={(b) => b.bill_id} highlightKey={highlight}
           empty={<EmptyState icon={RiBillLine} title="No bills found" />}
           columns={[
             { key: 'patient', header: 'Patient', primary: true, render: (b) => (
-              <span><span className="block font-medium text-ink-900">{fullName(patientById[b.patient_id]) || `Patient #${b.patient_id}`}</span>
+              <span><span className="block font-medium text-ink-900">{b.patient_name || `Patient #${b.patient_id}`}</span>
                 <span className="block text-xs text-ink-500">Bill #{b.bill_id} · appt #{b.appointment_id}</span></span>
             ) },
             { key: 'issued', header: 'Issued', render: (b) => formatDate(b.issued_at) },
@@ -174,11 +170,11 @@ export default function Bills() {
         {editing === 'new' && (
           <FieldGrid>
             <Select label="Patient" required {...form.bind('patient_id')} onChange={(e) => { form.set('patient_id', e.target.value); form.set('appointment_id', '') }}>
-              <option value="">Select a patient…</option>
+              <option value="">{pickers.loading ? 'Loading patients…' : 'Select a patient…'}</option>
               {patients.map((p) => <option key={p.patient_id} value={p.patient_id}>{fullName(p)} · #{p.patient_id}</option>)}
             </Select>
             <Select label="Appointment" required {...form.bind('appointment_id')} disabled={!form.values.patient_id}
-              hint={form.values.patient_id && !billable.length ? 'This patient has no unbilled appointments.' : undefined}>
+              hint={pickers.loading ? 'Loading appointments…' : form.values.patient_id && !billable.length ? 'This patient has no unbilled appointments.' : undefined}>
               <option value="">Select an appointment…</option>
               {billable.map((a) => <option key={a.appointment_id} value={a.appointment_id}>{formatDate(a.appointment_date)} {formatTime(a.appointment_time)} · #{a.appointment_id}</option>)}
             </Select>

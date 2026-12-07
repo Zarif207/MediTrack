@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react'
 import { RiAddLine, RiCalendarCheckLine, RiDeleteBinLine, RiPencilLine } from 'react-icons/ri'
 import { appointmentsApi, doctorsApi, patientsApi } from '../services/api'
 import { optional, useAsync } from '../hooks/useAsync'
+import { usePagedList } from '../hooks/usePagedList'
 import { blankToNull, useForm } from '../hooks/useForm'
 import { useAuth } from '../context/useAuth'
 import { useToast } from '../components/ui/useToast'
@@ -24,7 +25,7 @@ import DetailList from '../components/ui/DetailList'
 import AttachmentList from '../components/attachments/AttachmentList'
 import { FieldGrid, Input, Select, Textarea } from '../components/ui/Field'
 import { EmptyState } from '../components/ui/States'
-import { doctorName, formatDate, formatDateTime, formatTime, fullName, plural, todayISO } from '../utils/format'
+import { doctorName, formatDate, formatDateTime, formatTime, fullName, plural } from '../utils/format'
 
 const STATUS_LABELS = {
   scheduled: 'Scheduled', confirmed: 'Confirmed', completed: 'Completed', cancelled: 'Cancelled', no_show: 'No-show',
@@ -88,18 +89,23 @@ export default function Appointments() {
   const canWrite = can('appointments:write')
   const canDelete = can('appointments:delete')
 
-  const { data, loading, error, reload } = useAsync(() => Promise.all([
-    appointmentsApi.listAll(),
-    optional(doctorsApi.listAll()),
-    can('patients:read') ? optional(patientsApi.listAll()) : [],
-  ]), [])
-  const [appointments, doctors, patients] = data ?? [[], [], []]
+  // Doctors: for the filter, the form and the doctor column.
+  const doctorsLoad = useAsync(() => optional(doctorsApi.listAll()), [])
+  const doctors = useMemo(() => doctorsLoad.data ?? [], [doctorsLoad.data])
   const doctorById = useMemo(() => Object.fromEntries(doctors.map((d) => [d.doctor_id, d])), [doctors])
 
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [range, setRange] = useState('upcoming')
   const [doctorFilter, setDoctorFilter] = useState('')
+  const list = usePagedList(appointmentsApi.page, {
+    search,
+    filters: {
+      appointment_status: status, doctor_id: doctorFilter,
+      when: range === 'all' ? '' : range, newest_first: range === 'past',
+    },
+  })
+  const reload = list.reload
 
   const [editing, setEditing] = useState(null) // null | 'new' | appointment
   const [viewing, setViewing] = useState(null)
@@ -108,25 +114,11 @@ export default function Appointments() {
   const [formError, setFormError] = useState(null)
   const form = useForm(EMPTY)
 
-  const today = todayISO()
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return appointments
-      .filter((a) => !status || a.status === status)
-      .filter((a) => !doctorFilter || String(a.doctor_id) === doctorFilter)
-      .filter((a) => range === 'all'
-        || (range === 'today' && a.appointment_date === today)
-        || (range === 'upcoming' && a.appointment_date >= today)
-        || (range === 'past' && a.appointment_date < today))
-      .filter((a) => !q || [
-        a.patient_name, a.booked_by_email, a.reason, String(a.appointment_id),
-        doctorName(doctorById[a.doctor_id]),
-      ].some((v) => v?.toLowerCase().includes(q)))
-      .sort((a, b) => {
-        const k = `${a.appointment_date}${a.appointment_time}`.localeCompare(`${b.appointment_date}${b.appointment_time}`)
-        return range === 'past' ? -k : k
-      })
-  }, [appointments, status, doctorFilter, range, search, today, doctorById])
+  // Patient files for the form's picker: loaded only while the form is open.
+  const formOpen = !!editing
+  const patientsLoad = useAsync(
+    () => (formOpen && can('patients:read') ? optional(patientsApi.listAll()) : Promise.resolve([])), [formOpen])
+  const patients = patientsLoad.data ?? []
 
   function openForm(appt) {
     setFormError(null)
@@ -209,7 +201,7 @@ export default function Appointments() {
         actions={canWrite && <Button icon={RiAddLine} onClick={() => openForm('new')}>Schedule appointment</Button>}
       />
       <Panel>
-        <Toolbar count={!loading && !error ? plural(rows.length, 'appointment') : undefined}>
+        <Toolbar count={!list.loading && !list.error ? plural(list.total, 'appointment') : undefined}>
           <SearchInput value={search} onChange={setSearch} placeholder="Patient, doctor, reason or #ID" className="sm:w-72" />
           <FilterSelect label="Date range" value={range} onChange={setRange}>
             <option value="upcoming">Today and later</option>
@@ -228,10 +220,7 @@ export default function Appointments() {
         </Toolbar>
         <DataTable
           caption="Appointments"
-          loading={loading}
-          error={error}
-          onRetry={reload}
-          rows={rows}
+          {...list.table}
           rowKey={(a) => a.appointment_id}
           onRowClick={setViewing}
           empty={<EmptyState icon={RiCalendarCheckLine} title="No appointments match these filters" />}

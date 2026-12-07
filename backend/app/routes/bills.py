@@ -12,15 +12,17 @@ from app.models.appointment import Appointment
 from app.models.bill import Bill
 from app.models.payment import BillPayment
 from app.models.user_profile import UserProfile
-from app.routes.params import IdPath, IdQuery, Limit, Skip
+from app.routes.params import IdPath, IdQuery, Limit, SearchQuery, Skip
+from app.services.paging import clean_q, set_total
 from app.schemas.bill import (
-    BillCreate, BillResponse, BillSummary, BillUpdate, CheckoutResponse, PaymentStatus,
+    BillCreate, BillResponse, BillSummary, BillTotals, BillUpdate, CheckoutResponse, PaymentStatus,
 )
 from app.services import payment_service
 from app.services.bill_service import (
     create_bill,
     delete_bill,
     get_bill,
+    bill_totals,
     get_bills,
     update_bill,
 )
@@ -39,28 +41,41 @@ def create_bill_endpoint(
 
 @router.get("/", response_model=list[BillResponse])
 def list_bills_endpoint(
+    response: Response,
     current_user: Annotated[UserProfile, Depends(allow_patient_or("bills:read"))],
     skip: Skip = 0,
     limit: Limit = 100,
     patient_id: IdQuery | None = None,
     appointment_id: IdQuery | None = None,
     payment_status: PaymentStatus | None = None,
+    q: SearchQuery = None,
+    newest_first: bool = False,
     db: Session = Depends(get_db),
 ):
+    """X-Total-Count: matching rows in the caller's scope. `q`: patient, bill # or appointment #."""
+    common = dict(skip=skip, limit=limit, appointment_id=appointment_id, payment_status=payment_status,
+                  q=clean_q(q), newest_first=newest_first)
     if is_patient(current_user):
         # patient_id from the query string is ignored for patients.
-        return get_bills(
-            db, skip=skip, limit=limit,
-            appointment_id=appointment_id,
-            payment_status=payment_status,
-            owner=current_user,
-        )
-    return get_bills(
-        db, skip=skip, limit=limit,
-        patient_id=patient_id,
-        appointment_id=appointment_id,
-        payment_status=payment_status,
-    )
+        rows, total = get_bills(db, owner=current_user, **common)
+    else:
+        rows, total = get_bills(db, patient_id=patient_id, **common)
+    set_total(response, total)
+    return rows
+
+
+@router.get("/totals", response_model=BillTotals)
+def bill_totals_endpoint(
+    current_user: Annotated[UserProfile, Depends(allow_patient_or("bills:read"))],
+    patient_id: IdQuery | None = None,
+    payment_status: PaymentStatus | None = None,
+    q: SearchQuery = None,
+    db: Session = Depends(get_db),
+):
+    """Amounts by status over every bill the list would show for the same filters and scope."""
+    if is_patient(current_user):
+        return bill_totals(db, owner=current_user, payment_status=payment_status, q=clean_q(q))
+    return bill_totals(db, patient_id=patient_id, payment_status=payment_status, q=clean_q(q))
 
 
 @router.get("/summary", response_model=BillSummary)

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { RiAddLine, RiDeleteBinLine, RiFileList3Line, RiPencilLine } from 'react-icons/ri'
 import { appointmentsApi, medicalRecordsApi } from '../services/api'
 import { optional, useAsync } from '../hooks/useAsync'
+import { usePagedList } from '../hooks/usePagedList'
 import { useForm } from '../hooks/useForm'
 import { useAuth } from '../context/useAuth'
 import AttachmentList from '../components/attachments/AttachmentList'
@@ -27,13 +28,10 @@ export default function MedicalRecords() {
   const { notify } = useToast()
   const canWrite = can('medical_records:write')
   const canDelete = can('medical_records:delete')
-  const { data, loading, error, reload } = useAsync(() => Promise.all([
-    medicalRecordsApi.listAll(),
-    can('appointments:read') ? optional(appointmentsApi.listAll()) : [],
-  ]), [])
-  const [records, appointments] = data ?? [[], []]
-
   const [search, setSearch] = useState('')
+  const list = usePagedList(medicalRecordsApi.page, { search, filters: { newest_first: true } })
+  const reload = list.reload
+
   const [editing, setEditing] = useState(null)
   const [viewing, setViewing] = useState(null)
   const [deleting, setDeleting] = useState(null)
@@ -41,18 +39,17 @@ export default function MedicalRecords() {
   const [formError, setFormError] = useState(null)
   const form = useForm(EMPTY)
 
-  const withRecord = useMemo(() => new Set(records.map((r) => r.appointment_id)), [records])
+  // Appointments for "Add record": loaded only while that form is open.
+  const adding = editing === 'new'
+  const pickers = useAsync(() => (adding ? Promise.all([
+    can('appointments:read') ? optional(appointmentsApi.listAll()) : [],
+    medicalRecordsApi.listAll(),
+  ]) : Promise.resolve([[], []])), [adding])
+  const [appointments, allRecords] = pickers.data ?? [[], []]
+  const withRecord = useMemo(() => new Set(allRecords.map((r) => r.appointment_id)), [allRecords])
   const eligible = appointments
     .filter((a) => a.patient_id != null && !['cancelled', 'no_show'].includes(a.status) && !withRecord.has(a.appointment_id))
     .sort((a, b) => b.appointment_date.localeCompare(a.appointment_date))
-
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return [...records]
-      .sort((a, b) => b.record_date.localeCompare(a.record_date))
-      .filter((r) => !q || [r.patient_name, r.diagnosis, r.symptoms, String(r.record_id), String(r.appointment_id)]
-        .some((v) => v?.toLowerCase().includes(q)))
-  }, [records, search])
 
   function openForm(r) {
     setFormError(null)
@@ -100,11 +97,11 @@ export default function MedicalRecords() {
       <PageHeader title="Medical records" description="One record per appointment: diagnosis, symptoms and treatment notes."
         actions={canWrite && <Button icon={RiAddLine} onClick={() => openForm('new')}>Add record</Button>} />
       <Panel>
-        <Toolbar count={!loading && !error ? plural(rows.length, 'record') : undefined}>
+        <Toolbar count={!list.loading && !list.error ? plural(list.total, 'record') : undefined}>
           <SearchInput value={search} onChange={setSearch} placeholder="Patient, diagnosis or #ID" className="sm:w-80" />
         </Toolbar>
         <DataTable
-          caption="Medical records" loading={loading} error={error} onRetry={reload} rows={rows} rowKey={(r) => r.record_id}
+          caption="Medical records" {...list.table} rowKey={(r) => r.record_id}
           onRowClick={setViewing}
           empty={<EmptyState icon={RiFileList3Line} title="No medical records found" />}
           columns={[
@@ -130,7 +127,7 @@ export default function MedicalRecords() {
         {editing === 'new' ? (
           <Select label="Appointment" required {...form.bind('appointment_id')}
             hint="Only appointments with a patient file and no existing record are listed.">
-            <option value="">Select an appointment…</option>
+            <option value="">{pickers.loading ? 'Loading appointments…' : 'Select an appointment…'}</option>
             {eligible.map((a) => (
               <option key={a.appointment_id} value={a.appointment_id}>
                 {formatDate(a.appointment_date)} {formatTime(a.appointment_time)} · {a.patient_name} · #{a.appointment_id}

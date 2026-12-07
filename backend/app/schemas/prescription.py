@@ -28,3 +28,4 @@ class PrescriptionResponse(BaseModel):
     instructions: str | None
     patient_id: int | None = None
     patient_name: str | None = None
+    item_count: int | None = None

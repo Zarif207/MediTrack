@@ -55,3 +55,32 @@ def initialize_firebase() -> None:
             "endpoints will return 503 until this is fixed.",
             type(exc).__name__,
         )
+
+
+def set_account_disabled(uid: str, disabled: bool) -> bool:
+    """
+    Mirror an administrator's block/unblock to Firebase Authentication.
+
+    Disabling also revokes the account's refresh tokens, so open sessions end at
+    the next token refresh; the API refuses the account at once either way,
+    because PostgreSQL (user_profiles.account_status) is authoritative.
+
+    Returns False — and never raises — when Firebase is not configured or the
+    call fails, so the caller can still commit the database change and tell the
+    administrator that Firebase is out of step.
+    """
+    from firebase_admin import auth as firebase_auth
+
+    if not firebase_admin._apps:
+        logger.warning("Firebase is not configured; account %s was not %s there.",
+                       uid, "disabled" if disabled else "enabled")
+        return False
+    try:
+        firebase_auth.update_user(uid, disabled=disabled)
+        if disabled:
+            firebase_auth.revoke_refresh_tokens(uid)
+        return True
+    except Exception as exc:  # noqa: BLE001 — log the type only, never SDK details
+        logger.warning("Firebase could not %s account %s (%s).",
+                       "disable" if disabled else "enable", uid, type(exc).__name__)
+        return False

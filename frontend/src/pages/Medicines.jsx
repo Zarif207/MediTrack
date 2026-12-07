@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { RiAddBoxLine, RiAddLine, RiDeleteBinLine, RiHistoryLine, RiMedicineBottleLine, RiPencilLine } from 'react-icons/ri'
 import { medicinesApi } from '../services/api'
 import { useAsync } from '../hooks/useAsync'
-import { useDebounced } from '../hooks/useDebounced'
+import { usePagedList } from '../hooks/usePagedList'
 import { useForm } from '../hooks/useForm'
 import { useAuth } from '../context/useAuth'
 import { useToast } from '../components/ui/useToast'
@@ -48,15 +48,15 @@ export default function Medicines() {
   const canDelete = can('medicines:delete')
   const [search, setSearch] = useState('')
   const [lowOnly, setLowOnly] = useState(false)
-  const q = useDebounced(search.trim(), 300)
-  const filtered = Boolean(q) || lowOnly
-  // Every medicine, for the summary line (and the table when no filter is set).
-  const all = useAsync(() => medicinesApi.listAll(), [])
-  // The table when searching or filtering: the server applies q and low_stock.
-  const found = useAsync(() => (filtered ? medicinesApi.listAll({ q: q || undefined, low_stock: lowOnly || undefined })
-    : Promise.resolve(null)), [q, lowOnly, filtered])
-  const { data: rows, loading, error, reload: reloadRows } = filtered ? found : all
-  const reload = () => { all.reload(); if (filtered) found.reload() }
+  // The table: one page from the server, which applies q and low_stock.
+  const list = usePagedList(medicinesApi.page, { search, filters: { low_stock: lowOnly } })
+  // The summary line: counts only (one row each), over every medicine.
+  const counts = useAsync(() => Promise.all([
+    medicinesApi.page({ pageSize: 1 }),
+    medicinesApi.page({ pageSize: 1, low_stock: true }),
+    medicinesApi.page({ pageSize: 1, out_of_stock: true }),
+  ]).then(([all, low, out]) => ({ total: all.total, low: low.total - out.total, out: out.total })), [list.queryKey])
+  const reload = list.reload
   const [restocking, setRestocking] = useState(null)
   const [history, setHistory] = useState(null)
   const [editing, setEditing] = useState(null)
@@ -65,12 +65,7 @@ export default function Medicines() {
   const [formError, setFormError] = useState(null)
   const form = useForm(EMPTY)
 
-  const everything = all.data ?? []
-  const summary = {
-    total: everything.length,
-    low: everything.filter((m) => m.is_low_stock && m.stock_quantity > 0).length,
-    out: everything.filter((m) => m.stock_quantity === 0).length,
-  }
+  const summary = counts.data
 
   function openForm(m) {
     setFormError(null)
@@ -119,7 +114,7 @@ export default function Medicines() {
     <>
       <PageHeader title="Medicines" description="Formulary and stock. Prescriptions take stock automatically; removing or reducing a line returns it."
         actions={canWrite && <Button icon={RiAddLine} onClick={() => openForm('new')}>Add medicine</Button>} />
-      {!all.loading && !all.error && (
+      {summary && (
         <p className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-ink-600" aria-live="polite">
           <span><span className="font-semibold text-ink-900 tabular-nums">{summary.total}</span> {summary.total === 1 ? 'medicine' : 'medicines'}</span>
           <span><span className="font-semibold text-warn-700 tabular-nums">{summary.low}</span> low stock</span>
@@ -127,7 +122,7 @@ export default function Medicines() {
         </p>
       )}
       <Panel>
-        <Toolbar count={!loading && !error && rows ? plural(rows.length, 'medicine') : undefined}>
+        <Toolbar count={!list.loading && !list.error ? plural(list.total, 'medicine') : undefined}>
           <SearchInput value={search} onChange={setSearch} placeholder="Name, generic name or manufacturer" className="sm:w-80" />
           <label className="flex items-center gap-2 text-[13px] text-ink-700">
             <input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} className="accent-pine-700" />
@@ -135,7 +130,7 @@ export default function Medicines() {
           </label>
         </Toolbar>
         <DataTable
-          caption="Medicines" loading={loading} error={error} onRetry={reloadRows} rows={rows ?? []} rowKey={(m) => m.medicine_id}
+          caption="Medicines" {...list.table} rowKey={(m) => m.medicine_id}
           empty={<EmptyState icon={RiMedicineBottleLine} title="No medicines found" />}
           columns={[
             { key: 'medicine_name', header: 'Medicine', primary: true, render: (m) => (

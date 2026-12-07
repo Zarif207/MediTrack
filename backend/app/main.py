@@ -55,8 +55,9 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
-    # Lets the frontend tell a lost slot race apart from other 409s.
-    expose_headers=["X-Error-Code"],
+    # X-Error-Code tells a lost slot race or a blocked account apart from other
+    # errors; X-Total-Count is the row total for paged lists.
+    expose_headers=["X-Error-Code", "X-Total-Count"],
 )
 
 # ── Routers ───────────────────────────────────────────────────────────────────

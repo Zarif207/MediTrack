@@ -12,13 +12,14 @@ Prescriptions take and return stock automatically (app.services.stock_service).
 """
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import require_permission
 from app.database.dependencies import get_db
 from app.models.user_profile import UserProfile
-from app.routes.params import IdPath, Limit, Skip
+from app.routes.params import IdPath, Limit, SearchQuery, Skip
+from app.services.paging import clean_q, set_total
 from app.schemas.medicine import (
     MedicineCreate,
     MedicineResponse,
@@ -50,14 +51,19 @@ def create_medicine_endpoint(
 
 @router.get("/", response_model=list[MedicineResponse])
 def list_medicines(
+    response: Response,
     _: Annotated[UserProfile, Depends(require_permission("medicines:read"))],
     skip: Skip = 0,
     limit: Limit = 20,
-    q: Annotated[str | None, Query(max_length=100)] = None,
+    q: SearchQuery = None,
     low_stock: bool = False,
+    out_of_stock: bool = False,
     db: Session = Depends(get_db),
 ):
-    return get_medicines(db, skip, limit, q=(q or "").strip() or None, low_stock=low_stock)
+    """X-Total-Count: matching rows. `q`: name, generic name or manufacturer."""
+    rows, total = get_medicines(db, skip, limit, q=clean_q(q), low_stock=low_stock, out_of_stock=out_of_stock)
+    set_total(response, total)
+    return rows
 
 
 @router.get("/{medicine_id}", response_model=MedicineResponse)

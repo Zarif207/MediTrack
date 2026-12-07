@@ -70,6 +70,14 @@ class PrescriptionItem(Base):
         return self.medicine.medicine_name if self.medicine else None
 
     @property
+    def patient_name(self) -> str | None:
+        return self.prescription.patient_name if self.prescription else None
+
+    @property
+    def prescription_date(self):
+        return self.prescription.prescription_date if self.prescription else None
+
+    @property
     def medicine_strength(self) -> str | None:
         return self.medicine.strength if self.medicine else None
 

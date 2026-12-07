@@ -7,6 +7,11 @@
  *   with a forced refresh before the session is treated as ended.
  * - Every failure is thrown as an ApiError with a human-readable message, the
  *   HTTP status and, for validation errors, per-field messages.
+ * - A 403 with X-Error-Code account_suspended / account_removed means an
+ *   administrator blocked this account: ACCOUNT_BLOCKED_EVENT is fired once per
+ *   response so AuthContext can show the blocked screen (never the
+ *   session-expired flow, and never a retry).
+ * - Paged lists: listPage() returns { rows, total } using the X-Total-Count header.
  */
 import { auth } from './firebase'
 
@@ -14,6 +19,10 @@ const BASE = (import.meta.env.VITE_API_BASE_URL ?? '/api').replace(/\/$/, '')
 
 /** Fired when the backend rejects the session even after a token refresh. */
 export const SESSION_EXPIRED_EVENT = 'meditrack:session-expired'
+
+/** Fired with detail { code, message } when the account has been blocked or removed. */
+export const ACCOUNT_BLOCKED_EVENT = 'meditrack:account-blocked'
+const BLOCKED_CODES = new Set(['account_suspended', 'account_removed'])
 
 export class ApiError extends Error {
   constructor(message, { status = 0, fieldErrors = {}, code = null, cause } = {}) {
@@ -80,12 +89,27 @@ function toApiError(status, data, code = null) {
   return new ApiError(message, { status, code })
 }
 
+/** Build the ApiError for a failed response, announcing a blocked account first. */
+function failure(status, data, code) {
+  const error = toApiError(status, data, code)
+  if (status === 403 && BLOCKED_CODES.has(code)) {
+    window.dispatchEvent(new CustomEvent(ACCOUNT_BLOCKED_EVENT, { detail: { code, message: error.message } }))
+  }
+  return error
+}
+
 async function currentToken(forceRefresh = false) {
   const user = auth?.currentUser
   if (!user) return null
   try {
     return await user.getIdToken(forceRefresh)
-  } catch {
+  } catch (err) {
+    // Firebase refuses to refresh a token for an account an administrator disabled.
+    if (err?.code === 'auth/user-disabled') {
+      window.dispatchEvent(new CustomEvent(ACCOUNT_BLOCKED_EVENT, {
+        detail: { code: 'account_suspended', message: 'Your account has been suspended. Please contact the hospital.' },
+      }))
+    }
     return null
   }
 }
@@ -113,7 +137,8 @@ async function send(method, path, { body, params, token }) {
   }
 }
 
-async function request(method, path, { body, params } = {}) {
+/** Send with the token (one forced refresh on 401). Returns { data, headers }. */
+async function requestFull(method, path, { body, params } = {}) {
   let token = await currentToken()
   let res = await send(method, path, { body, params, token })
 
@@ -123,10 +148,14 @@ async function request(method, path, { body, params } = {}) {
     if (res.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
   }
 
-  if (res.status === 204) return null
+  if (res.status === 204) return { data: null, headers: res.headers }
   const data = await res.json().catch(() => null)
-  if (!res.ok) throw toApiError(res.status, data, res.headers.get('X-Error-Code'))
-  return data
+  if (!res.ok) throw failure(res.status, data, res.headers.get('X-Error-Code'))
+  return { data, headers: res.headers }
+}
+
+async function request(method, path, options) {
+  return (await requestFull(method, path, options)).data
 }
 
 /**
@@ -163,7 +192,7 @@ async function upload(method, path, file, onProgress) {
   if (res.status === 0) {
     throw new ApiError('Cannot reach the MediTrack server. Check your connection and try again.', { status: 0 })
   }
-  if (res.status < 200 || res.status >= 300) throw toApiError(res.status, res.data, res.code)
+  if (res.status < 200 || res.status >= 300) throw failure(res.status, res.data, res.code)
   return res.data
 }
 
@@ -178,7 +207,7 @@ async function download(path) {
     token = await currentToken(true)
     if (token) res = await send('GET', path, { token })
   }
-  if (!res.ok) throw toApiError(res.status, await res.json().catch(() => null))
+  if (!res.ok) throw failure(res.status, await res.json().catch(() => null), res.headers.get('X-Error-Code'))
   const disposition = res.headers.get('Content-Disposition') ?? ''
   const star = /filename\*=UTF-8''([^;]+)/i.exec(disposition)
   const plain = /filename="([^"]+)"/i.exec(disposition)
@@ -205,10 +234,27 @@ async function listAll(path, params = {}) {
   return rows
 }
 
+export const DEFAULT_PAGE_SIZE = 25
+
+/**
+ * One page of a list endpoint: { rows, total }. `page` is 1-based; any other
+ * keys are sent as filters (empty values are left out).
+ */
+export async function listPage(path, { page = 1, pageSize = DEFAULT_PAGE_SIZE, ...filters } = {}) {
+  const { data, headers } = await requestFull('GET', path, {
+    params: { ...filters, skip: (Math.max(1, page) - 1) * pageSize, limit: pageSize },
+  })
+  const rows = data ?? []
+  const header = Number.parseInt(headers.get('X-Total-Count') ?? '', 10)
+  return { rows, total: Number.isFinite(header) ? header : rows.length }
+}
+
 function resource(path) {
   return {
     list: (params) => get(path, params),
+    /** Use for dropdowns and lookups; tables should use page(). */
     listAll: (params) => listAll(path, params),
+    page: (params) => listPage(path, params),
     get: (id) => get(`${path}${id}`),
     create: (body) => post(path, body),
     update: (id, body) => patch(`${path}${id}`, body),
@@ -222,7 +268,13 @@ export const authApi = {
   register: (displayName) => post('/auth/register', displayName ? { display_name: displayName } : {}),
   me: () => get('/auth/me'),
   updateMe: (body) => patch('/auth/me', body),
-  listUsers: () => get('/auth/users'),
+  listUsers: (params) => listAll('/auth/users', params),
+  listUsersPage: (params) => listPage('/auth/users', params),
+  suspendUser: (uid, reason) => post(`/auth/users/${encodeURIComponent(uid)}/suspend`, { reason }),
+  unsuspendUser: (uid) => post(`/auth/users/${encodeURIComponent(uid)}/unsuspend`),
+  removeUser: (uid, reason) => post(`/auth/users/${encodeURIComponent(uid)}/remove`, { reason }),
+  restoreUser: (uid) => post(`/auth/users/${encodeURIComponent(uid)}/restore`),
+  userEvents: (uid) => get(`/auth/users/${encodeURIComponent(uid)}/events`),
   setRole: (uid, role) => patch(`/auth/users/${encodeURIComponent(uid)}/role`, { role }),
   linkDoctor: (uid, doctorId) =>
     patch(`/auth/users/${encodeURIComponent(uid)}/link-doctor`, { doctor_id: doctorId }),
@@ -282,6 +334,8 @@ export const prescriptionItemsApi = {
 export const billsApi = {
   ...resource('/bills/'),
   summary: () => get('/bills/summary'),
+  /** Amounts by status over every bill matching the same filters as page(). */
+  totals: (params) => get('/bills/totals', params),
   /** Server creates (or reuses) a Stripe Checkout Session; returns { checkout_url }. */
   checkout: (id) => post(`/bills/${id}/checkout`),
 }

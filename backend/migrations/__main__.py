@@ -28,6 +28,7 @@ from migrations import (
     patient_blood_group_check,
     patient_identity_docs,
     stock_movements,
+    user_account_status,
     user_profile_avatar,
     user_profile_patient_unique,
     user_role_to_patient,
@@ -44,6 +45,7 @@ STEPS = (
     user_profile_avatar,
     user_role_to_patient,
     stock_movements,
+    user_account_status,
 )
 
 

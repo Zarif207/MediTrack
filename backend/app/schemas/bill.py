@@ -39,6 +39,15 @@ class BillResponse(BaseModel):
     payment_method: str | None
     issued_at: datetime
     paid_at: datetime | None
+    patient_name: str | None = None
+
+
+class BillTotals(BaseModel):
+    """Amounts by payment status over every bill matching the list filters."""
+    pending: Decimal
+    paid: Decimal
+    cancelled: Decimal
+    count: int
 
 
 class PendingBill(BaseModel):

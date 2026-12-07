@@ -8,8 +8,10 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth.ownership import owned_appointment_clause
 from app.models.appointment import Appointment
 from app.models.medical_record import MedicalRecord
+from app.models.patient import Patient
 from app.models.user_profile import UserProfile
 from app.services.notification_service import medical_record_event
+from app.services.paging import full_name, page_of, search_clause
 from app.schemas.medical_record import (
     MedicalRecordCreate,
     MedicalRecordUpdate,
@@ -85,27 +87,32 @@ def get_medical_records(
     limit: int = 20,
     appointment_id: int | None = None,
     owner: UserProfile | None = None,
-) -> list[MedicalRecord]:
-    """List records. When `owner` is given, only that patient's are returned."""
-    statement = (
-        select(MedicalRecord)
-        .options(*_APPOINTMENT_DETAILS)
-        .order_by(MedicalRecord.record_id)
-    )
-
+    q: str | None = None,
+    newest_first: bool = False,
+) -> tuple[list[MedicalRecord], int]:
+    """
+    List records. When `owner` is given, only that patient's are returned and
+    counted. `q` matches the patient, diagnosis, symptoms, or a record or
+    appointment number.
+    """
+    statement = select(MedicalRecord)
+    if owner is not None or q:
+        statement = statement.join(Appointment, MedicalRecord.appointment_id == Appointment.appointment_id)
     if owner is not None:
-        statement = statement.join(
-            Appointment, MedicalRecord.appointment_id == Appointment.appointment_id
-        ).where(owned_appointment_clause(owner))
-
+        statement = statement.where(owned_appointment_clause(owner))
     if appointment_id is not None:
-        statement = statement.where(
-            MedicalRecord.appointment_id == appointment_id
+        statement = statement.where(MedicalRecord.appointment_id == appointment_id)
+    if q:
+        statement = (
+            statement.outerjoin(Patient, Appointment.patient_id == Patient.patient_id)
+            .outerjoin(UserProfile, Appointment.firebase_uid == UserProfile.firebase_uid)
+            .where(search_clause(q, [full_name(Patient.first_name, Patient.last_name), UserProfile.display_name, UserProfile.email, MedicalRecord.diagnosis, MedicalRecord.symptoms],
+                                 [MedicalRecord.record_id, MedicalRecord.appointment_id]))
         )
-
-    statement = statement.offset(skip).limit(limit)
-
-    return list(db.scalars(statement).all())
+    order = ((MedicalRecord.record_date.desc(), MedicalRecord.record_id.desc()) if newest_first
+             else (MedicalRecord.record_id,))
+    return page_of(db, statement, pk=MedicalRecord.record_id, order_by=order, skip=skip, limit=limit,
+                   options=_APPOINTMENT_DETAILS)
 
 
 def get_medical_record(

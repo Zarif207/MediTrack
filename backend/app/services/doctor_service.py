@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.department import Department
 from app.models.doctor import Doctor
 from app.schemas.doctor import DoctorCreate, DoctorUpdate
+from app.services.paging import full_name, page_of, search_clause
 
 
 def create_doctor(db: Session, data: DoctorCreate) -> Doctor:
@@ -37,14 +38,24 @@ def get_doctors(
     db: Session,
     skip: int = 0,
     limit: int = 20,
-) -> list[Doctor]:
-    statement = (
-        select(Doctor)
-        .order_by(Doctor.doctor_id)
-        .offset(skip)
-        .limit(limit)
-    )
-    return list(db.scalars(statement).all())
+    q: str | None = None,
+    department_id: int | None = None,
+    search_email: bool = False,
+) -> tuple[list[Doctor], int]:
+    """
+    `q` matches name, specialization and department name — and email only when
+    `search_email` is set (staff), so anonymous visitors cannot probe addresses.
+    """
+    stmt = select(Doctor)
+    if department_id is not None:
+        stmt = stmt.where(Doctor.department_id == department_id)
+    if q:
+        columns = [full_name(Doctor.first_name, Doctor.last_name), Doctor.specialization, Department.department_name]
+        if search_email:
+            columns.append(Doctor.email)
+        stmt = stmt.outerjoin(Department, Doctor.department_id == Department.department_id).where(
+            search_clause(q, columns, [Doctor.doctor_id]))
+    return page_of(db, stmt, pk=Doctor.doctor_id, order_by=(Doctor.doctor_id,), skip=skip, limit=limit)
 
 
 def get_doctor(db: Session, doctor_id: int) -> Doctor | None:
