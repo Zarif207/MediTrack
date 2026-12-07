@@ -1,12 +1,14 @@
 import { RiAddLine, RiDeleteBinLine } from 'react-icons/ri'
 import Button, { IconButton } from '../ui/Button'
 import { FieldGrid, Input, Select } from '../ui/Field'
-import { MAX_MEDICINE_LINES, emptyLine } from '../../utils/medicineLines'
+import { MAX_MEDICINE_LINES, emptyLine, findMedicine, stockLabel, stockProblem } from '../../utils/medicineLines'
 
 /**
  * Repeatable medicine lines: medicine, dosage, frequency, duration, quantity.
  * A medicine chosen on another line, or already on the prescription
- * (`takenIds`), cannot be chosen again. Lines can be removed down to `min`.
+ * (`takenIds`), cannot be chosen again, and neither can one that is out of
+ * stock. A quantity above the current stock is flagged on the line as it is
+ * typed. Lines can be removed down to `min`.
  */
 export default function MedicineRows({
   lines, onChange, errors = [], medicines, takenIds = [], min = 1, addLabel = 'Add another medicine',
@@ -19,11 +21,13 @@ export default function MedicineRows({
       {lines.map((line, i) => {
         const e = errors[i] ?? {}
         const otherLines = new Set(lines.filter((_, j) => j !== i).map((l) => String(l.medicine_id)).filter(Boolean))
+        const chosen = findMedicine(medicines, line.medicine_id)
+        const short = stockProblem(chosen, line.quantity)
         const bind = (field) => ({
           name: `${field}-${line.key}`,
           value: line[field],
           onChange: (ev) => update(i, field, ev.target.value),
-          error: e[field],
+          error: e[field] ?? (field === 'quantity' && line.quantity !== '' ? short : null) ?? undefined,
         })
         return (
           <div key={line.key} role="group" aria-label={`Medicine ${i + 1}`}
@@ -40,9 +44,10 @@ export default function MedicineRows({
               {medicines.map((m) => {
                 const id = String(m.medicine_id)
                 const note = onPrescription.has(id) ? ' (already on prescription)' : otherLines.has(id) ? ' (on another line)' : ''
+                const empty = m.stock_quantity <= 0 && id !== String(line.medicine_id)
                 return (
-                  <option key={id} value={id} disabled={!!note}>
-                    {m.medicine_name} {m.strength} · {m.dosage_form}{note}
+                  <option key={id} value={id} disabled={!!note || empty}>
+                    {m.medicine_name} {m.strength} · {m.dosage_form} {stockLabel(m)}{note}
                   </option>
                 )
               })}

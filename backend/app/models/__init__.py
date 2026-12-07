@@ -10,6 +10,7 @@ from app.models.patient import Patient
 from app.models.payment import BillPayment, StripeEvent
 from app.models.prescription import Prescription
 from app.models.prescription_item import PrescriptionItem
+from app.models.stock_movement import StockMovement
 from app.models.user_profile import UserProfile
 
 __all__ = [
@@ -27,4 +28,5 @@ __all__ = [
     "BillPayment",
     "StripeEvent",
     "Notification",
+    "StockMovement",
 ]

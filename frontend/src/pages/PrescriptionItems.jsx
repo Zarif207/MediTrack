@@ -17,15 +17,20 @@ import { FieldGrid, Input, Select } from '../components/ui/Field'
 import { EmptyState } from '../components/ui/States'
 import MedicineRows from '../components/prescriptions/MedicineRows'
 import { formatDate, plural } from '../utils/format'
-import { emptyLine, hasLineErrors, keepLineErrors, lineServerErrors, linesPayload, validateLines } from '../utils/medicineLines'
+import {
+  emptyLine, findMedicine, hasLineErrors, keepLineErrors, lineServerErrors, linesPayload, stockProblem, validateLines,
+} from '../utils/medicineLines'
 
 // Editing one existing item; new items are added through the multi-medicine form.
 const EMPTY = { dosage: '', frequency: '', duration: '', quantity: '' }
 
-function validate(v) {
+function validate(v, medicine, held) {
   const e = {}
   for (const k of ['dosage', 'frequency', 'duration']) if (!v[k].trim()) e[k] = 'Required.'
   if (!/^\d+$/.test(String(v.quantity)) || Number(v.quantity) < 1 || Number(v.quantity) > 10000) e.quantity = 'Enter a whole number from 1 to 10,000.'
+  // Raising the quantity takes more stock; the line's current quantity counts as available.
+  const short = Number(v.quantity) > held && stockProblem(medicine, v.quantity, held)
+  if (short && !e.quantity) e.quantity = short
   return e
 }
 
@@ -91,7 +96,7 @@ export default function PrescriptionItems() {
   }
 
   async function saveBulk() {
-    const errs = validateLines(lines)
+    const errs = validateLines(lines, medicines)
     const taken = new Set(takenOnRx.map(String))
     lines.forEach((l, i) => { if (taken.has(String(l.medicine_id))) errs[i].medicine_id = 'Already on this prescription.' })
     const rxErr = bulkRx ? null : 'Choose a prescription.'
@@ -106,7 +111,9 @@ export default function PrescriptionItems() {
       setAdding(false)
       reload()
     } catch (err) {
-      // 422: per-line messages; 404/409: the server names the medicines involved.
+      // 422: per-line messages; 404/409: the server names the medicines involved
+      // (e.g. "Not enough stock: …" if stock changed meanwhile). Refresh stock numbers.
+      if (err.status === 409) reload()
       const { lineErrors: perLine, other } = lineServerErrors(err, lines.length)
       setLineErrors(Object.fromEntries(lines.map((l, i) => [l.key, perLine[i]])))
       if (other.prescription_id) setRxError(other.prescription_id)
@@ -118,8 +125,12 @@ export default function PrescriptionItems() {
     }
   }
 
+  const editingMedicine = editing ? findMedicine(medicines, editing.medicine_id) : null
+  const editingShort = editing && Number(form.values.quantity) > editing.quantity
+    ? stockProblem(editingMedicine, form.values.quantity, editing.quantity) : null
+
   async function save() {
-    const errs = validate(form.values)
+    const errs = validate(form.values, editingMedicine, editing.quantity)
     form.setErrors(errs)
     if (Object.keys(errs).length) return
     const v = form.values
@@ -132,6 +143,7 @@ export default function PrescriptionItems() {
       setEditing(null)
       reload()
     } catch (err) {
+      if (err.status === 409) reload()
       setFormError(form.applyServerErrors(err))
     } finally {
       setBusy(false)
@@ -208,12 +220,14 @@ export default function PrescriptionItems() {
           <Input label="Dosage" required maxLength={50} placeholder="e.g. 1 tablet" {...form.bind('dosage')} />
           <Input label="Frequency" required maxLength={100} placeholder="e.g. Twice daily after meals" {...form.bind('frequency')} />
           <Input label="Duration" required maxLength={50} placeholder="e.g. 7 days" {...form.bind('duration')} />
-          <Input label="Quantity" required inputMode="numeric" {...form.bind('quantity')} />
+          <Input label="Quantity" required inputMode="numeric"
+            hint={editingMedicine ? `${editingMedicine.stock_quantity} more in stock` : undefined}
+            {...form.bind('quantity')} error={form.errors.quantity ?? editingShort ?? undefined} />
         </FieldGrid>
       </FormModal>
 
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} onConfirm={confirmDelete}
-        title={`Remove ${deleting?.medicine_name ?? 'this item'}?`} message="The medicine will be removed from the prescription."
+        title={`Remove ${deleting?.medicine_name ?? 'this item'}?`} message="The medicine will be removed from the prescription and its quantity returned to stock."
         confirmLabel="Remove" danger loading={busy} error={formError} />
     </>
   )

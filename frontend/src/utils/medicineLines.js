@@ -10,8 +10,30 @@ export function emptyLine() {
   return { key: lastKey, medicine_id: '', dosage: '', frequency: '', duration: '', quantity: '' }
 }
 
-/** Same rules as a single prescription item. Returns one error object per line. */
-export function validateLines(lines) {
+/**
+ * Why `quantity` of `medicine` cannot be prescribed right now, or null.
+ * `held` is what this line already holds (when editing an existing item),
+ * which is returned to stock before the new quantity is taken.
+ * The server checks again under a lock; this only saves a round trip.
+ */
+export function stockProblem(medicine, quantity, held = 0) {
+  if (!medicine) return null
+  const available = medicine.stock_quantity + held
+  if (available <= 0) return 'Out of stock.'
+  if (/^\d+$/.test(String(quantity)) && Number(quantity) > available) return `Only ${available} in stock.`
+  return null
+}
+
+export const findMedicine = (medicines, id) => medicines.find((m) => String(m.medicine_id) === String(id))
+
+/** "(42 in stock)" / "(out of stock)" for medicine pickers. */
+export const stockLabel = (m) => (m.stock_quantity > 0 ? `(${m.stock_quantity} in stock)` : '(out of stock)')
+
+/**
+ * Same rules as a single prescription item, plus stock when `medicines` is
+ * given. Returns one error object per line.
+ */
+export function validateLines(lines, medicines = []) {
   return lines.map((line) => {
     const e = {}
     if (!line.medicine_id) e.medicine_id = 'Choose a medicine.'
@@ -19,6 +41,8 @@ export function validateLines(lines) {
     if (!/^\d+$/.test(String(line.quantity)) || Number(line.quantity) < 1 || Number(line.quantity) > 10000) {
       e.quantity = 'Enter a whole number from 1 to 10,000.'
     }
+    const short = line.medicine_id && stockProblem(findMedicine(medicines, line.medicine_id), line.quantity)
+    if (short && !e.quantity) e.quantity = short
     return e
   })
 }

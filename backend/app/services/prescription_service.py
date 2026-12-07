@@ -13,7 +13,8 @@ from app.models.prescription_item import PrescriptionItem
 from app.models.user_profile import UserProfile
 from app.schemas.prescription import PrescriptionCreate, PrescriptionUpdate
 from app.services.notification_service import prescription_event
-from app.services.prescription_item_service import create_prescription_items_bulk
+from app.services.prescription_item_service import create_prescription_items_bulk, return_item_stock
+from app.services.stock_service import lock_medicines
 
 _RECORD_DETAILS = (
     selectinload(Prescription.medical_record)
@@ -42,7 +43,8 @@ def create_prescription(
     try:
         db.flush()
         if data.items:
-            create_prescription_items_bulk(db, prescription.prescription_id, data.items, commit=False)
+            create_prescription_items_bulk(db, prescription.prescription_id, data.items, commit=False,
+                                              actor_uid=actor_uid)
         prescription_event(db, record.appointment, prescription.prescription_id, added_medicines=False,
                            actor_uid=actor_uid)
         db.commit()
@@ -114,23 +116,31 @@ def update_prescription(
     return prescription
 
 
-def delete_prescription(db: Session, prescription: Prescription) -> None:
-    has_items = db.scalars(
-        select(PrescriptionItem.prescription_item_id)
-        .where(PrescriptionItem.prescription_id == prescription.prescription_id)
-        .limit(1)
-    ).first()
-
-    if has_items is not None:
-        raise HTTPException(
-            status_code=409,
-            detail="Remove the prescription items before deleting the prescription.",
-        )
-
-    db.delete(prescription)
-
+def delete_prescription(db: Session, prescription: Prescription, actor_uid: str | None = None) -> None:
+    """Delete the prescription and its lines, returning every line's quantity to stock, in one transaction."""
     try:
+        medicine_ids = db.scalars(
+            select(PrescriptionItem.medicine_id)
+            .where(PrescriptionItem.prescription_id == prescription.prescription_id)
+        ).all()
+        medicines = lock_medicines(db, medicine_ids)  # medicines first, then items: same order everywhere
+        items = db.scalars(
+            select(PrescriptionItem)
+            .where(PrescriptionItem.prescription_id == prescription.prescription_id)
+            .order_by(PrescriptionItem.prescription_item_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
+        for item in items:
+            medicine = medicines.get(item.medicine_id) or lock_medicines(db, [item.medicine_id])[item.medicine_id]
+            return_item_stock(db, item, medicine, actor_uid)
+            db.delete(item)
+        db.flush()
+        db.delete(prescription)
         db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(

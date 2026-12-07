@@ -267,7 +267,12 @@ export const notificationsApi = {
   readAll: (section) => post('/notifications/read-all', section ? { section } : {}),
 }
 export const medicalRecordsApi = resource('/medical-records/')
-export const medicinesApi = resource('/medicines/')
+export const medicinesApi = {
+  ...resource('/medicines/'),
+  /** Restock (change > 0) or adjustment (either sign); the server refuses to go below 0. */
+  changeStock: (id, body) => post(`/medicines/${id}/stock`, body),
+  movements: (id, params) => get(`/medicines/${id}/movements`, params),
+}
 export const prescriptionsApi = resource('/prescriptions/')
 export const prescriptionItemsApi = {
   ...resource('/prescription-items/'),

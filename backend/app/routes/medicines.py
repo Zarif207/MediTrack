@@ -1,18 +1,38 @@
+"""
+Medicines and their stock.
+
+  GET    /medicines/                 medicines:read   ?q= (name, generic, manufacturer), ?low_stock=true
+  POST   /medicines/                 medicines:write  stock_quantity is the opening stock
+  PATCH  /medicines/{id}             medicines:write  details only; stock cannot be set here
+  POST   /medicines/{id}/stock       medicines:write  restock or adjustment
+  GET    /medicines/{id}/movements   medicines:read   stock history, newest first
+  DELETE /medicines/{id}             medicines:delete refused while a prescription uses it
+
+Prescriptions take and return stock automatically (app.services.stock_service).
+"""
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import require_permission
 from app.database.dependencies import get_db
 from app.models.user_profile import UserProfile
 from app.routes.params import IdPath, Limit, Skip
-from app.schemas.medicine import MedicineCreate, MedicineResponse, MedicineUpdate
+from app.schemas.medicine import (
+    MedicineCreate,
+    MedicineResponse,
+    MedicineUpdate,
+    StockChangeRequest,
+    StockMovementResponse,
+)
 from app.services.medicine_service import (
+    change_stock,
     create_medicine,
     delete_medicine,
     get_medicine,
     get_medicines,
+    get_movements,
     update_medicine,
 )
 
@@ -33,9 +53,11 @@ def list_medicines(
     _: Annotated[UserProfile, Depends(require_permission("medicines:read"))],
     skip: Skip = 0,
     limit: Limit = 20,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    low_stock: bool = False,
     db: Session = Depends(get_db),
 ):
-    return get_medicines(db, skip, limit)
+    return get_medicines(db, skip, limit, q=(q or "").strip() or None, low_stock=low_stock)
 
 
 @router.get("/{medicine_id}", response_model=MedicineResponse)
@@ -61,6 +83,29 @@ def edit_medicine(
     if medicine is None:
         raise HTTPException(status_code=404, detail="Medicine not found.")
     return update_medicine(db, medicine, data, actor_uid=current_user.firebase_uid)
+
+
+@router.post("/{medicine_id}/stock", response_model=MedicineResponse)
+def change_medicine_stock(
+    medicine_id: IdPath,
+    data: StockChangeRequest,
+    current_user: Annotated[UserProfile, Depends(require_permission("medicines:write"))],
+    db: Session = Depends(get_db),
+):
+    return change_stock(db, medicine_id, data, actor_uid=current_user.firebase_uid)
+
+
+@router.get("/{medicine_id}/movements", response_model=list[StockMovementResponse])
+def list_stock_movements(
+    medicine_id: IdPath,
+    _: Annotated[UserProfile, Depends(require_permission("medicines:read"))],
+    skip: Skip = 0,
+    limit: Limit = 50,
+    db: Session = Depends(get_db),
+):
+    if get_medicine(db, medicine_id) is None:
+        raise HTTPException(status_code=404, detail="Medicine not found.")
+    return get_movements(db, medicine_id, skip, limit)
 
 
 @router.delete("/{medicine_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -70,7 +70,7 @@ export default function Prescriptions() {
   async function save() {
     const v = form.values
     const isNew = editing === 'new'
-    const errs = isNew ? validateLines(lines) : []
+    const errs = isNew ? validateLines(lines, medicines) : []
     setLineErrors(Object.fromEntries(lines.map((l, i) => [l.key, errs[i] ?? {}])))
     if (isNew && !v.record_id) form.setErrors({ record_id: 'Choose a medical record.' })
     if ((isNew && !v.record_id) || hasLineErrors(errs)) return
@@ -90,7 +90,9 @@ export default function Prescriptions() {
       setEditing(null)
       reload()
     } catch (err) {
-      // 422 on a medicine line is shown on that line; 404/409 name the medicines involved.
+      // 422 on a medicine line is shown on that line; 404/409 name the medicines involved
+      // (e.g. "Not enough stock: …" if stock changed meanwhile). Refresh stock numbers either way.
+      if (err.status === 409) reload()
       const { lineErrors: perLine, other } = lineServerErrors(err, lines.length)
       setLineErrors(Object.fromEntries(lines.map((l, i) => [l.key, perLine[i]])))
       if (hasLineErrors(perLine)) {
@@ -113,7 +115,7 @@ export default function Prescriptions() {
       notify('Prescription deleted.')
       reload()
     } catch (err) {
-      setFormError(err.status === 409 ? 'Remove the medicines on this prescription first.' : err.message)
+      setFormError(err.message)
     } finally {
       setBusy(false)
     }
@@ -198,7 +200,7 @@ export default function Prescriptions() {
       </Modal>
 
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} onConfirm={confirmDelete}
-        title={`Delete prescription #${deleting?.prescription_id}?`} message="Prescriptions that still list medicines cannot be deleted."
+        title={`Delete prescription #${deleting?.prescription_id}?`} message="Its medicines are removed with it and their quantities go back into stock."
         confirmLabel="Delete prescription" danger loading={busy} error={formError} />
     </>
   )

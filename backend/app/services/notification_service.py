@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.appointment import Appointment
+from app.models.medicine import LOW_STOCK_LIMIT
 from app.models.notification import Notification
 from app.models.user_profile import UserProfile
 
@@ -219,7 +220,7 @@ def bill_paid_event(db: Session, bill, appointment: Appointment) -> None:
            section="/bills")
 
 
-LOW_STOCK = 10
+LOW_STOCK = LOW_STOCK_LIMIT  # one shared limit, defined with the Medicine model
 
 
 def low_stock_event(db: Session, medicine, *, actor_uid: str | None) -> None:

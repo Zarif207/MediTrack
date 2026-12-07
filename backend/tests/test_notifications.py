@@ -216,10 +216,11 @@ def test_verified_webhook_payment_notifies_patient_accountants_and_admins(client
 
 
 def test_low_stock_notifies_pharmacists_and_admins_but_not_the_actor(client, db, world, staff_extra):
-    mid = world.ids["medicine"]
-    client.patch(f"/medicines/{mid}", headers=auth(world.uids["pharmacist"]), json={"stock_quantity": 50})
+    mid = world.ids["medicine"]  # 100 in stock
+    stock = f"/medicines/{mid}/stock"
+    client.post(stock, headers=auth(world.uids["pharmacist"]), json={"change": -50, "reason": "adjustment"})
     assert rows(db, "low_stock") == []
-    client.patch(f"/medicines/{mid}", headers=auth(world.uids["pharmacist"]), json={"stock_quantity": 10})
+    client.post(stock, headers=auth(world.uids["pharmacist"]), json={"change": -40, "reason": "adjustment"})
     assert recipients(db, "low_stock", "/medicines") == {"UID_PHARMACIST2", world.uids["admin"], "UID_ADMIN2"}
     before = len(rows(db, "low_stock"))
     client.patch(f"/medicines/{mid}", headers=auth(world.uids["pharmacist"]), json={"unit_price": "2.00"})

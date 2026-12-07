@@ -87,11 +87,11 @@ def edit_prescription(
 @router.delete("/{prescription_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_prescription(
     prescription_id: IdPath,
-    _: Annotated[UserProfile, Depends(require_permission("prescriptions:delete"))],
+    current_user: Annotated[UserProfile, Depends(require_permission("prescriptions:delete"))],
     db: Session = Depends(get_db),
 ):
     prescription = get_prescription(db, prescription_id)
     if prescription is None:
         raise HTTPException(status_code=404, detail="Prescription not found.")
-    delete_prescription(db, prescription)
+    delete_prescription(db, prescription, actor_uid=current_user.firebase_uid)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

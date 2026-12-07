@@ -34,6 +34,7 @@ CREATE = {
     "/patients/me":         {"patient_a"},
     "/medical-records/":    {"admin", "doctor"},
     "/medicines/":          {"admin", "pharmacist"},
+    "/medicines/999999/stock": {"admin", "pharmacist"},
     "/prescriptions/":      {"admin", "doctor"},
     "/prescription-items/": {"admin", "doctor"},
     "/prescription-items/bulk": {"admin", "doctor"},
@@ -79,6 +80,14 @@ def test_read(client, world, path, role, allowed):
 def test_create(client, world, path, role, allowed):
     r = client.post(path, headers=auth(world.uids[role]), json={})
     assert (r.status_code == 422) if allowed else (r.status_code == 403), (role, path, r.status_code, r.text)
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_stock_history(client, world, role):
+    """GET /medicines/{id}/movements follows medicines:read."""
+    r = client.get(f"/medicines/{world.ids['medicine']}/movements", headers=auth(world.uids[role]))
+    allowed = role in READ["/medicines/"]
+    assert (r.status_code == 200) if allowed else (r.status_code == 403), (role, r.status_code, r.text)
 
 
 @pytest.mark.parametrize("path,role,allowed", _cases(UPDATE))

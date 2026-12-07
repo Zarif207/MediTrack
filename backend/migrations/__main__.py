@@ -27,6 +27,7 @@ from migrations import (
     appointments_firebase_uid,
     patient_blood_group_check,
     patient_identity_docs,
+    stock_movements,
     user_profile_avatar,
     user_profile_patient_unique,
     user_role_to_patient,
@@ -42,6 +43,7 @@ STEPS = (
     user_profile_patient_unique,
     user_profile_avatar,
     user_role_to_patient,
+    stock_movements,
 )
 
 

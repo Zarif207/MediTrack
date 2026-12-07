@@ -42,7 +42,7 @@ def test_upgrades_an_older_schema_and_keeps_rows():
             " ('MIGRATE_OLD_USER', 'user', :t)"),
             {"t": datetime.now()})
         # Roll the schema back to before doctor links, ownership guards and Stripe.
-        conn.execute(text("DROP TABLE stripe_events, bill_payments, appointment_attachments, notifications"))
+        conn.execute(text("DROP TABLE stripe_events, bill_payments, appointment_attachments, notifications, stock_movements"))
         conn.execute(text("ALTER TABLE user_profiles DROP COLUMN doctor_id"))
         conn.execute(text("DROP INDEX uq_appointments_doctor_active_slot"))
         conn.execute(text("ALTER TABLE user_profiles DROP CONSTRAINT ck_user_profiles_role"))
@@ -58,7 +58,7 @@ def test_upgrades_an_older_schema_and_keeps_rows():
     assert {"nid", "birth_certificate_no"} <= _patient_columns()
     assert IDENTITY_CONSTRAINTS <= _schema()[3]
     assert "uq_user_profiles_patient_id" in _schema()[3]
-    assert {"appointment_attachments", "notifications"} <= _schema()[0]
+    assert {"appointment_attachments", "notifications", "stock_movements"} <= _schema()[0]
     assert {"avatar_path", "avatar_updated_at"} <= _schema()[1]
     with engine.connect() as conn:
         assert conn.execute(text(
@@ -177,6 +177,45 @@ def test_user_role_to_patient_moves_only_user_accounts_and_is_idempotent(capsys)
     assert "ck_user_profiles_role" in _schema()[3]
     with engine.begin() as conn:
         conn.execute(text("UPDATE user_profiles SET role = 'user' WHERE firebase_uid = 'MIG_U1'"))
+
+
+STOCK_CONSTRAINTS = {"ck_stock_movements_delta_nonzero", "ck_stock_movements_balance_nonnegative",
+                     "ck_stock_movements_reason", "fk_stock_movements_medicine_id",
+                     "fk_stock_movements_prescription_item_id", "stock_movements_pkey"}
+
+
+def test_stock_movements_rollback_rerun_and_idempotent(capsys):
+    from migrations import stock_movements
+
+    before = _schema()
+    assert STOCK_CONSTRAINTS <= before[3] and "ix_stock_movements_medicine_created" in before[2]
+    # Keep a stock level to prove the step never touches existing medicine rows.
+    with engine.begin() as conn:
+        conn.execute(text("""INSERT INTO medicines (medicine_name, generic_name, dosage_form, strength, manufacturer,
+                             unit_price, stock_quantity) VALUES ('Mig', 'Mig', 'Tablet', '1mg', 'Co', 1, 42)"""))
+        # Documented rollback.
+        conn.execute(text("DROP TABLE IF EXISTS stock_movements"))
+    assert "stock_movements" not in _schema()[0]
+
+    stock_movements.main()  # re-run after rollback
+    out = capsys.readouterr().out
+    assert "✓ Created stock_movements." in out and "✓ Created ix_stock_movements_medicine_created." in out
+    assert _schema() == before
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT stock_quantity FROM medicines WHERE medicine_name = 'Mig'")).scalar() == 42
+        # The recreated checks are enforced.
+        import pytest
+        from sqlalchemy.exc import IntegrityError
+        mid = conn.execute(text("SELECT medicine_id FROM medicines WHERE medicine_name = 'Mig'")).scalar()
+        with pytest.raises(IntegrityError):
+            conn.execute(text("INSERT INTO stock_movements (medicine_id, delta, balance_after, reason) "
+                              "VALUES (:m, 1, 1, 'gift')"), {"m": mid})
+        conn.rollback()
+
+    stock_movements.main()  # second run: nothing to do
+    out = capsys.readouterr().out
+    assert "✓" not in out and "· stock_movements already exists." in out
+    assert _schema() == before
 
 
 def test_vercel_build_skips_migrations_unless_requested(monkeypatch, capsys):

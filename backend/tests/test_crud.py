@@ -211,8 +211,8 @@ def test_clinical_chain(client, world, H):
     assert client.post("/prescription-items/", headers=H["doctor"], json={**item, "quantity": 0}).status_code == 422
     assert client.patch(f"/prescription-items/{iid}", headers=H["doctor"], json={"quantity": None}).status_code == 422
 
-    # Deletion order is enforced.
-    assert client.delete(f"/prescriptions/{rxid}", headers=H["admin"]).status_code == 409
+    # Deletion order is enforced for records and medicines. A prescription is
+    # deleted together with its lines (their stock is returned; see test_stock.py).
     assert client.delete(f"/medical-records/{rid}", headers=H["admin"]).status_code == 409
     assert client.delete(f"/medicines/{world.ids['medicine']}", headers=H["admin"]).status_code == 409
     assert client.delete(f"/prescription-items/{iid}", headers=H["doctor"]).status_code == 204
@@ -288,7 +288,11 @@ def test_medicine_lifecycle_and_bounds(client, H):
     mid = r.json()["medicine_id"]
     for bad in ({"unit_price": "-1"}, {"stock_quantity": -1}, {"unit_price": "1.234"}, {"stock_quantity": 10**7}):
         assert client.post("/medicines/", headers=H["pharmacist"], json={**med, **bad}).status_code == 422
-    assert client.patch(f"/medicines/{mid}", headers=H["pharmacist"], json={"stock_quantity": 50}).json()["stock_quantity"] == 50
+    # Stock is no longer set by PATCH (see test_stock.py); other details still are.
+    r = client.patch(f"/medicines/{mid}", headers=H["pharmacist"], json={"stock_quantity": 50})
+    assert r.status_code == 422 and "Restock" in r.text
+    r = client.patch(f"/medicines/{mid}", headers=H["pharmacist"], json={"unit_price": "3.00"})
+    assert r.json()["unit_price"] == "3.00" and r.json()["stock_quantity"] == 5
     assert client.delete(f"/medicines/{mid}", headers=H["admin"]).status_code == 204
 
 

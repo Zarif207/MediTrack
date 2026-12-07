@@ -11,6 +11,7 @@ from app.models.prescription import Prescription
 from app.models.prescription_item import PrescriptionItem
 from app.models.user_profile import UserProfile
 from app.services.notification_service import prescription_event
+from app.services.stock_service import Change, apply_change, apply_changes, check_available, lock_medicines
 from app.schemas.prescription_item import (
     PrescriptionItemCreate,
     PrescriptionItemLine,
@@ -25,7 +26,10 @@ def create_prescription_item(
     if prescription is None:
         raise HTTPException(status_code=404, detail="Prescription not found.")
 
-    if db.get(Medicine, data.medicine_id) is None:
+    # Lock the medicine row: its stock is deducted in this transaction.
+    medicine = lock_medicines(db, [data.medicine_id]).get(data.medicine_id)
+    if medicine is None:
+        db.rollback()
         raise HTTPException(status_code=404, detail="Medicine not found.")
 
     duplicate = db.scalars(
@@ -36,19 +40,25 @@ def create_prescription_item(
     ).first()
 
     if duplicate is not None:
+        db.rollback()
         raise HTTPException(
             status_code=409,
             detail="This medicine is already included in the prescription.",
         )
 
-    item = PrescriptionItem(**data.model_dump())
-    db.add(item)
-    prescription_event(db, prescription.medical_record.appointment, prescription.prescription_id,
-                       added_medicines=True, actor_uid=actor_uid)
-
     try:
+        item = PrescriptionItem(**data.model_dump())
+        db.add(item)
+        db.flush()
+        apply_change(db, medicine, -item.quantity, "prescribed",
+                     prescription_item_id=item.prescription_item_id, actor_uid=actor_uid)
+        prescription_event(db, prescription.medical_record.appointment, prescription.prescription_id,
+                           added_medicines=True, actor_uid=actor_uid)
         db.commit()
         db.refresh(item)
+    except HTTPException:
+        db.rollback()
+        raise
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
@@ -72,18 +82,26 @@ def create_prescription_items_bulk(
 
     With commit=False the rows are only flushed, so a caller can save them in
     its own transaction; the caller commits, or rolls back on any error.
+
+    Each line's quantity is deducted from stock in the same transaction. If any
+    medicine is short, one 409 lists all of them and nothing is saved.
     """
+    def fail(exc: HTTPException):
+        if commit:
+            db.rollback()
+        raise exc
+
     if db.get(Prescription, prescription_id) is None:
         raise HTTPException(status_code=404, detail="Prescription not found.")
 
     medicine_ids = [line.medicine_id for line in lines]
-    found = set(db.scalars(select(Medicine.medicine_id).where(Medicine.medicine_id.in_(medicine_ids))))
-    missing = [m for m in medicine_ids if m not in found]
+    locked = lock_medicines(db, medicine_ids)
+    missing = [m for m in medicine_ids if m not in locked]
     if missing:
-        raise HTTPException(
+        fail(HTTPException(
             status_code=404,
             detail=f"Medicine not found: {', '.join(f'#{m}' for m in missing)}.",
-        )
+        ))
 
     already = db.execute(
         select(Medicine.medicine_id, Medicine.medicine_name)
@@ -96,10 +114,16 @@ def create_prescription_items_bulk(
     ).all()
     if already:
         names = ", ".join(f"{row.medicine_name} (#{row.medicine_id})" for row in already)
-        raise HTTPException(
+        fail(HTTPException(
             status_code=409,
             detail=f"Already on this prescription: {names}.",
-        )
+        ))
+
+    changes = [Change(locked[line.medicine_id], -line.quantity, "prescribed") for line in lines]
+    try:
+        check_available(changes)  # one 409 naming every short medicine, before anything is added
+    except HTTPException as exc:
+        fail(exc)
 
     items = [PrescriptionItem(prescription_id=prescription_id, **line.model_dump()) for line in lines]
     db.add_all(items)
@@ -107,12 +131,19 @@ def create_prescription_items_bulk(
     try:
         db.flush()
         item_ids = [item.prescription_item_id for item in items]
+        for change, item in zip(changes, items):
+            change.prescription_item_id = item.prescription_item_id
+        apply_changes(db, changes, actor_uid=actor_uid)
         if commit:
             # With commit=False the caller (create_prescription) sends its own notification.
             prescription = db.get(Prescription, prescription_id)
             prescription_event(db, prescription.medical_record.appointment, prescription_id,
                                added_medicines=True, actor_uid=actor_uid)
             db.commit()
+    except HTTPException:
+        if commit:
+            db.rollback()
+        raise
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
@@ -164,20 +195,45 @@ def get_prescription_item(
     return db.get(PrescriptionItem, item_id)
 
 
+def _lock_item(db: Session, item: PrescriptionItem) -> tuple[PrescriptionItem, Medicine]:
+    """Lock the item's medicine, then the item itself (always in that order), and reload both."""
+    medicine = lock_medicines(db, [item.medicine_id])[item.medicine_id]
+    locked = db.scalars(
+        select(PrescriptionItem)
+        .where(PrescriptionItem.prescription_item_id == item.prescription_item_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if locked is None:  # removed by a concurrent request
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Prescription item not found.")
+    return locked, medicine
+
+
 def update_prescription_item(
     db: Session,
     item: PrescriptionItem,
     data: PrescriptionItemUpdate,
+    actor_uid: str | None = None,
 ) -> PrescriptionItem:
+    """A quantity change moves the difference: more takes stock, less returns it."""
     changes = data.changes()
 
-
-    for field, value in changes.items():
-        setattr(item, field, value)
-
     try:
+        if "quantity" in changes:
+            item, medicine = _lock_item(db, item)
+            extra = changes["quantity"] - item.quantity
+            if extra:
+                apply_change(db, medicine, -extra, "prescription_edit", prescription_item_id=item.prescription_item_id,
+                             actor_uid=actor_uid, more=True,
+                             note=f"Quantity {item.quantity} → {changes['quantity']}")
+        for field, value in changes.items():
+            setattr(item, field, value)
         db.commit()
         db.refresh(item)
+    except HTTPException:
+        db.rollback()
+        raise
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
@@ -188,13 +244,23 @@ def update_prescription_item(
     return item
 
 
-def delete_prescription_item(
-    db: Session, item: PrescriptionItem
-) -> None:
-    db.delete(item)
+def return_item_stock(db: Session, item: PrescriptionItem, medicine: Medicine, actor_uid: str | None) -> None:
+    """Put a removed line's quantity back (the caller deletes the item and commits)."""
+    apply_change(db, medicine, item.quantity, "returned", actor_uid=actor_uid,
+                 note=f"Prescription #{item.prescription_id}: line removed")
 
+
+def delete_prescription_item(
+    db: Session, item: PrescriptionItem, actor_uid: str | None = None
+) -> None:
     try:
+        item, medicine = _lock_item(db, item)
+        return_item_stock(db, item, medicine, actor_uid)
+        db.delete(item)
         db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(

@@ -102,7 +102,7 @@ def edit_prescription_item(
     item = get_prescription_item(db, item_id)
     if item is None or not _owned(current_user, item):
         raise HTTPException(status_code=404, detail="Prescription item not found.")
-    return update_prescription_item(db, item, data)
+    return update_prescription_item(db, item, data, actor_uid=current_user.firebase_uid)
 
 
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -114,5 +114,5 @@ def remove_prescription_item(
     item = get_prescription_item(db, item_id)
     if item is None or not _owned(current_user, item):
         raise HTTPException(status_code=404, detail="Prescription item not found.")
-    delete_prescription_item(db, item)
+    delete_prescription_item(db, item, actor_uid=current_user.firebase_uid)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
