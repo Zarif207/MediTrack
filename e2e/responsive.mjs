@@ -167,6 +167,12 @@ const totals = { pages: 0, overflow: 0, small: 0, smallFonts: 0, errors: 0 }
 const report = []
 async function auditPage(vp, role, label) {
   const a = await js(AUDIT)
+  if (!a) {
+    totals.pages++
+    totals.errors++
+    check(false, `[${vp.name}] ${role} ${label} — the page did not respond to the audit`)
+    return null
+  }
   const phone = vp.width < 640
   const small = vp.touch ? a.small : []
   const fonts = phone ? a.smallFonts : []
